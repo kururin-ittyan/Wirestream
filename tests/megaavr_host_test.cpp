@@ -19,6 +19,13 @@ typedef Device<Addr7<0x40> > Pca;
 typedef Device<Addr10<0x1A3> > Dev10;
 typedef Bus<400000, 0> NoWaitBus;
 typedef Device<Addr7<0x40>, DefaultTraits, NoWaitBus> NoWaitDevice;
+typedef Bus<1000000, 0> FastPlusBus;
+
+struct FastPlusTraits : DefaultTraits {
+  static constexpr uint32_t sclHz = 1000000;
+  static constexpr uint32_t maxSclHz = 1000000;
+};
+typedef Device<Addr7<0x40>, FastPlusTraits, FastPlusBus> FastPlusDevice;
 
 static void resetMock(const uint8_t *script, int n) {
   megaavr_mock::state().reset();
@@ -33,6 +40,9 @@ int main() {
   static_assert(detail::speedConfig(400000).actualHz <= 400000, "");
   static_assert(detail::speedConfig(100000).twbr == 67, "");
   static_assert(detail::speedConfig(1000000).valid, "");
+  static_assert(detail::speedConfig(1000000).twbr == 3, "");
+  static_assert(detail::speedConfig(1000000).actualHz == 892857, "");
+  static_assert(FastPlusBus::speed.valid, "Bus<1MHz> must compile");
   static_assert(!detail::speedConfig(10000).valid,
                 "MBAUD cannot represent this low SCL speed");
   static_assert(detail::timeoutLoops(5000) > detail::timeoutLoops(1000), "");
@@ -43,7 +53,20 @@ int main() {
     resetMock(0, 0);
     CHECK(Bus<400000>::begin() == Status::Ok);
     CHECK(megaavr_mock::state().mbaud == 13);
+    CHECK((megaavr_mock::state().ctrla & TWI_FMPEN_bm) == 0);
     CHECK(megaavr_mock::state().mctrla == TWI_ENABLE_bm);
+  }
+
+  // Fast-mode Plus enables the peripheral FMPEN bit and programs its baud.
+  {
+    resetMock(0, 0);
+    CHECK(FastPlusBus::begin() == Status::Ok);
+    CHECK(megaavr_mock::state().mbaud == FastPlusBus::twbr);
+    CHECK(megaavr_mock::state().ctrla & TWI_FMPEN_bm);
+    CHECK(FastPlusDevice::writeReg(0x00, 0x20) == Status::Ok);
+    CHECK(megaavr_mock::state().ctrla & TWI_FMPEN_bm);
+    CHECK(Pca::writeReg(0x00, 0x20) == Status::Ok);
+    CHECK((megaavr_mock::state().ctrla & TWI_FMPEN_bm) == 0);
   }
 
   // Register write uses MADDR for SLA+W and MDATA for register/data.

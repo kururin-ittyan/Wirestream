@@ -31,6 +31,13 @@ typedef Bus<100000, 2500, 1, CustomPins> CustomBus;
 typedef Device<Addr7<0x40>, DefaultTraits, CustomBus> CustomDevice;
 typedef Bus<400000, 0> NoWaitBus;
 typedef Device<Addr7<0x40>, DefaultTraits, NoWaitBus> NoWaitDevice;
+typedef Bus<1000000, 0> FastPlusBus;
+
+struct FastPlusTraits : DefaultTraits {
+  static constexpr uint32_t sclHz = 1000000;
+  static constexpr uint32_t maxSclHz = 1000000;
+};
+typedef Device<Addr7<0x40>, FastPlusTraits, FastPlusBus> FastPlusDevice;
 
 static void resetMock() { mockesp32::reset(); }
 
@@ -38,7 +45,10 @@ int main() {
   static_assert(WIRESTREAM_BACKEND_ID == 4, "ESP32 backend expected");
   static_assert(detail::speedConfig(400000).valid, "");
   static_assert(detail::speedConfig(400000).actualHz == 400000, "");
-  static_assert(!detail::speedConfig(400001).valid, "");
+  static_assert(detail::speedConfig(1000000).valid, "");
+  static_assert(detail::speedConfig(1000000).actualHz == 1000000, "");
+  static_assert(!detail::speedConfig(1000001).valid, "");
+  static_assert(FastPlusBus::speed.valid, "Bus<1MHz> must compile");
   static_assert(detail::timeoutLoops(5000) > detail::timeoutLoops(1000), "");
   static_assert(detail::espTimeoutMs(2500) == 3, "");
   static_assert(detail::espTimeoutMs(0) == 0, "");
@@ -181,6 +191,12 @@ int main() {
 
   Bus<>::end();
   CHECK(mockesp32::state().deletions == 2);
+
+  // The IDF master-device configuration accepts 1 MHz Fast-mode Plus.
+  resetMock();
+  CHECK(FastPlusBus::begin() == Status::Ok);
+  CHECK(FastPlusDevice::writeReg(0x00, 0x20) == Status::Ok);
+  CHECK(mockesp32::state().devices[0].config.scl_speed_hz == 1000000);
 
   if (failures == 0) {
     printf("esp32_host_test: all checks passed\n");

@@ -24,15 +24,23 @@ For a compiled-size comparison of Wire and Wirestream, see the
 
 ## Status
 
-This is v1.2.0.
+This is v1.3.0.
 
-| Backend | Supported boards | Driver / core | Host test / CI compile target |
-| --- | --- | --- | --- |
-| Classic AVR TWI | ATmega328P / 168P / 328PB / 2560 / 32U4 | Direct TWI register access | Host mock / Uno, Nano, Mega, Leonardo |
-| megaAVR TWI0 | ATmega4809 / Arduino Nano Every | Direct TWI0 register access | Host mock / Nano Every |
-| RP2040/RP2350 I2C | Raspberry Pi Pico / Pico 2 | Direct I2C register access; arduino-pico | Host mock / Pico, Pico 2 |
-| ESP32 I2C | ESP32 / ESP32-S3 / ESP32-C3 | ESP-IDF I2C master driver; Arduino-ESP32 | Host mock / ESP32, M5Stack Core |
-| Renesas RA IIC | RA4M1 / Arduino UNO R4 Minima / WiFi | FSP IIC master driver and direct register polling; `arduino:renesas_uno` | Host mock / UNO R4 Minima, WiFi |
+| Backend | Supported boards | Driver / core | SCL limit / FMP | Host test / CI compile target |
+| --- | --- | --- | --- | --- |
+| Classic AVR TWI | ATmega328P / 168P / 328PB / 2560 / 32U4 | Direct TWI register access | 400 kHz; TWBR constraints prevent 1 MHz | Host mock / Uno, Nano, Mega, Leonardo |
+| megaAVR TWI0 | ATmega4809 / Arduino Nano Every | Direct TWI0 register access | 1 MHz; enables FMPEN | Host mock / Nano Every |
+| RP2040/RP2350 I2C | Raspberry Pi Pico / Pico 2 | Direct I2C register access; arduino-pico | 1 MHz using FS timing counters | Host mock / Pico, Pico 2 |
+| ESP32 I2C | ESP32 / ESP32-S3 / ESP32-C3 | ESP-IDF I2C master driver; Arduino-ESP32 | 1 MHz passed to the IDF driver | Host mock / ESP32, M5Stack Core |
+| Renesas RA IIC | RA4M1 / Arduino UNO R4 Minima / WiFi | FSP IIC master driver and direct register polling; `arduino:renesas_uno` | 400 kHz; RA4M1 core disables FMP | Host mock / UNO R4 Minima, WiFi |
+
+Fast-mode Plus at 1 MHz is selectable on megaAVR, RP2040/RP2350, and ESP32.
+Clock-divider quantization can make the generated SCL lower than the requested
+rate. Classic AVR is constrained by TWBR, while the current RA4M1 core defines
+`BSP_FEATURE_IIC_FAST_MODE_PLUS=0`; neither supports 1 MHz. Hs-mode (3.4 MHz)
+is out of scope and unsupported by all backends. `Device`'s default
+`maxSclHz` remains 400 kHz. To request 1 MHz on a capable backend, verify the
+device's rating and set both `sclHz` and `maxSclHz` to 1 MHz.
 
 Host-mock tests cover all five backends. The compile workflow builds every
 example for each board listed in the final column.
@@ -43,7 +51,7 @@ need hardware validation.
 The RP2040/RP2350 direct-register I2C backend supports the Raspberry Pi Pico /
 Pico 2 (arduino-pico). The ESP32 / ESP32-S3 / ESP32-C3 backend uses the ESP-IDF
 I2C master driver and does not depend on `Wire`. It supports 7-bit and 10-bit
-addresses, SCL speeds up to 400 kHz, timeouts, pin selection through `Bus`
+addresses, SCL speeds up to 1 MHz, timeouts, pin selection through `Bus`
 traits, and recovery using the driver's bus reset. By default, ESP32 pins come
 from the variant's `SDA` / `SCL`; they can be changed with the fourth `Bus`
 template parameter. The RP default pins come from the variant's `SDA` / `SCL`,
@@ -55,9 +63,11 @@ supports 10-bit addresses. Due to the peripheral's capabilities, RP's
 The Renesas RA4M1 backend supports Arduino UNO R4 Minima / WiFi
 (`arduino:renesas_uno`). It does not depend on the `Wire` library: it
 initializes the IIC peripheral with the FSP IIC master driver, then polls the
-IIC registers directly. It supports 7-bit and 10-bit addresses, 100 / 400 kHz
-(and 1 MHz when the core enables Fast-mode Plus), timeouts, and bus recovery
-using up to 9 clock pulses. The default pins are the variant's
+IIC registers directly. It supports 7-bit and 10-bit addresses and 100 / 400 kHz.
+The current Arduino RA4M1 core sets
+`BSP_FEATURE_IIC_FAST_MODE_PLUS=0`, so 1 MHz Fast-mode Plus is unavailable.
+It also supports timeouts and bus recovery using up to 9 clock pulses. The
+default pins are the variant's
 `WIRE_SDA_PIN` / `WIRE_SCL_PIN`; override them with `sdaPin` / `sclPin` in the
 fourth `Bus` template parameter. Since the core's FSP configuration disables
 10-bit mode, the standard 10-bit address sequence is sent through direct

@@ -22,6 +22,7 @@
 #define TWI_BUSSTATE_OWNER_gc 0x02
 #define TWI_BUSSTATE_BUSY_gc 0x03
 #define TWI_ACKACT_bm 0x04
+#define TWI_FMPEN_bm 0x02
 #define TWI_MCMD_REPSTART_gc 0x01
 #define TWI_MCMD_RECVTRANS_gc 0x02
 #define TWI_MCMD_STOP_gc 0x03
@@ -29,6 +30,7 @@
 namespace megaavr_mock {
 
 struct State {
+  uint8_t ctrla;
   uint8_t mctrla;
   uint8_t mctrlb;
   uint8_t mstatus;
@@ -78,6 +80,8 @@ inline State &state() {
   static State s;
   return s;
 }
+
+inline uint8_t &ctrla() { return state().ctrla; }
 
 struct Mctrla {
   Mctrla &operator=(uint8_t v) {
@@ -200,6 +204,7 @@ inline Pin &pin() { static Pin r; return r; }
 } // namespace megaavr_mock
 
 #define WIRESTREAM_MEGA_MCTRLA megaavr_mock::mctrla()
+#define WIRESTREAM_MEGA_CTRLA megaavr_mock::ctrla()
 #define WIRESTREAM_MEGA_MCTRLB megaavr_mock::mctrlb()
 #define WIRESTREAM_MEGA_MSTATUS megaavr_mock::mstatus()
 #define WIRESTREAM_MEGA_MBAUD megaavr_mock::mbaud()

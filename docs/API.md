@@ -78,6 +78,20 @@ struct EepromTraits : wirestream::DefaultTraits {
 `readReg16` / `writeReg16` のデータ順を指定します（既定はビッグエンディアン）。
 Traits の SCL 要求が `maxSclHz` を超える場合、またはバックエンドが
 要求速度を実現できない場合はコンパイルエラーです。
+既定の `maxSclHz` は 400 kHz のままです。Fast-mode Plus 対応バックエンドで
+1 MHz を使う場合は、デバイスの仕様を確認したうえで `sclHz` と `maxSclHz` の
+両方を 1 MHz に設定してください。`Bus<1000000>` が有効でも、既定の
+`Device` traits の上限は自動では変更されません。
+
+```cpp
+struct FastPlusTraits : wirestream::DefaultTraits {
+  static constexpr uint32_t sclHz = 1000000;
+  static constexpr uint32_t maxSclHz = 1000000;
+};
+using FastPlusBus = wirestream::Bus<1000000>;
+using FastPlusDevice =
+    wirestream::Device<wirestream::Addr7<0x40>, FastPlusTraits, FastPlusBus>;
+```
 
 ## バス
 
@@ -300,14 +314,19 @@ API は `begin`、`setClock`、`beginTransmission`、`write`、`endTransmission(
 `WIRESTREAM_BACKEND_ID` はヘッダーが選択したバックエンドを示します。
 このマクロの値はコンパイル時の `#if` 条件などで利用できます。
 
-| ID | バックエンド・対象 | 制約 |
+| ID | バックエンド・対象 | SCL 要求上限 / Fast-mode Plus |
 | ---: | --- | --- |
-| `1` | クラシック AVR TWI: ATmega328P / 168P / 328PB / 2560 / 32U4 | バス番号は `0` のみ。速度は `F_CPU` と TWI レジスタ範囲でコンパイル時に検証されます。既定では `TWBR >= 10` が必要（`WIRESTREAM_ALLOW_LOW_TWBR` で解除可）。 |
-| `2` | megaAVR TWI0: ATmega4809 | バス番号は `0` のみ。最大要求速度は 1 MHz。 |
-| `3` | RP2040/RP2350 I2C: Pico / Pico 2（arduino-pico） | バス番号 `0` / `1`。最大 400 kHz。`BusTraits` で SDA/SCL ピン指定可。`probe()` は 1 バイトを読み捨てます。 |
-| `4` | ESP32 I2C: ESP32 / ESP32-S3 / ESP32-C3（ESP-IDF master driver） | バス番号は `0` / `1` かつ SoC に存在するポート。最大 400 kHz。`BusTraits` で SDA/SCL ピン指定可。NACK は相を区別できず `AddrNack` として返ります。`writeGen()` は最大 256 バイトで、それを超えると `InvalidArg` です。 |
-| `5` | Renesas RA IIC: RA4M1 / UNO R4 Minima・WiFi | バス番号 `0`～`2`。通常は 100 kHz / 400 kHz、コアで Fast-mode Plus が有効なら 1 MHz も選択可能。`BusTraits` で SDA/SCL ピン指定可。 |
+| `1` | クラシック AVR TWI: ATmega328P / 168P / 328PB / 2560 / 32U4 | Fast-mode は最大 400 kHz。1 MHz Fast-mode Plus は非対応です。標準の 16 MHz では 1 MHz に `TWBR=0` が必要となり、既定の `TWBR >= 10` チェックで拒否されます。`WIRESTREAM_ALLOW_LOW_TWBR` はこの安全チェックを解除しますが、FMP対応を有効にするものではありません。 |
+| `2` | megaAVR TWI0: ATmega4809 | 最大要求速度 1 MHz。計算後の速度が 400 kHz を超える場合に `TWI0.CTRLA.FMPEN` を設定し、`MBAUD` はクロックと立ち上がり時間から計算します。実際の速度は要求値以下に丸められます。バス番号は `0` のみ。 |
+| `3` | RP2040/RP2350 I2C: Pico / Pico 2（arduino-pico） | FS SCL カウンタで最大要求速度 1 MHz。カウント値はシステムクロックから計算されるため実際の速度は要求値以下になります。バス番号 `0` / `1`。`BusTraits` で SDA/SCL ピン指定可。`probe()` は 1 バイトを読み捨てます。 |
+| `4` | ESP32 I2C: ESP32 / ESP32-S3 / ESP32-C3（ESP-IDF master driver） | ESP-IDF I2C master driver に要求速度を渡し、最大 1 MHz。バス番号は `0` / `1` かつ SoC に存在するポート。`BusTraits` で SDA/SCL ピン指定可。NACK は相を区別できず `AddrNack` として返ります。`writeGen()` は最大 256 バイトで、それを超えると `InvalidArg` です。 |
+| `5` | Renesas RA IIC: RA4M1 / UNO R4 Minima・WiFi | 100 kHz / 400 kHz。Arduino RA4M1 コアでは `BSP_FEATURE_IIC_FAST_MODE_PLUS=0` のため 1 MHz は選択できません。バス番号 `0`～`2`。`BusTraits` で SDA/SCL ピン指定可。 |
 
 指定速度がバックエンドで実現不能な場合やバス番号が範囲外の場合は
 コンパイルエラーです。バックエンドにないボードはヘッダーインクルード時に
 エラーになります。動作確認状況は [README](../README.md) を参照してください。
+
+Fast-mode Plus の 1 MHz は megaAVR、RP2040/RP2350、ESP32 で選択できます。
+上記の速度は要求上限であり、クロック分周によって実際の SCL は低くなる場合が
+あります。Classic AVR と現在の Renesas RA4M1 コアでは 1 MHz を選択できません。
+Hs-mode（3.4 MHz）はどのバックエンドでも未対応で、今回の対応対象外です。

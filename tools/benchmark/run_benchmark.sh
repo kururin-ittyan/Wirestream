@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WIRE_SKETCH="$ROOT/tools/benchmark/WirePCA9685"
-WIRESTREAM_SKETCH="$ROOT/tools/benchmark/WirestreamPCA9685"
+WIRE_SKETCH="$ROOT/extras/benchmark/WirePCA9685"
+WIRESTREAM_SKETCH="$ROOT/extras/benchmark/WirestreamPCA9685"
 BOARDS=(
   arduino:avr:uno
   arduino:avr:nano

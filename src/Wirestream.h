@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 #define WIRESTREAM_VERSION_MAJOR 1
-#define WIRESTREAM_VERSION_MINOR 2
+#define WIRESTREAM_VERSION_MINOR 3
 #define WIRESTREAM_VERSION_PATCH 0
 
 // ---------------------------------------------------------------------------
@@ -101,6 +101,9 @@
 #define WIRESTREAM_TWSR TWSR
 #endif
 #elif WIRESTREAM_BACKEND_ID == 2
+#ifndef WIRESTREAM_MEGA_CTRLA
+#define WIRESTREAM_MEGA_CTRLA TWI0.CTRLA
+#endif
 #ifndef WIRESTREAM_MEGA_MCTRLA
 #define WIRESTREAM_MEGA_MCTRLA TWI0.MCTRLA
 #endif
@@ -319,7 +322,7 @@ constexpr SpeedConfig megaSpeedConfig(uint32_t reqHz) {
 }
 #elif WIRESTREAM_BACKEND_ID == 4
 constexpr SpeedConfig espSpeedConfig(uint32_t reqHz) {
-  return SpeedConfig{reqHz, 0, reqHz, reqHz > 0 && reqHz <= 400000};
+  return SpeedConfig{reqHz, 0, reqHz, reqHz > 0 && reqHz <= 1000000};
 }
 #elif WIRESTREAM_BACKEND_ID == 5
 constexpr SpeedConfig raSpeedConfig(uint32_t reqHz) {
@@ -359,7 +362,8 @@ constexpr SpeedConfig rpSpeedConfig(uint32_t reqHz) {
       (rpHalfPeriod(reqHz) == 0)
           ? 0
           : (uint32_t)(F_CPU / (2ULL * rpHalfPeriod(reqHz))),
-      reqHz > 0 && reqHz <= 400000 && rpHighCount(rpHalfPeriod(reqHz)) >= 8 &&
+      reqHz > 0 && reqHz <= 1000000 &&
+          rpHighCount(rpHalfPeriod(reqHz)) >= 8 &&
           rpLowCount(rpHalfPeriod(reqHz)) <= 65535 &&
           (F_CPU / (2ULL * rpHalfPeriod(reqHz))) <= reqHz};
 }
@@ -1389,7 +1393,7 @@ inline Status recvByte(uint8_t &out, bool ack, uint32_t loops,
   return Status::BusStuck;
 }
 
-inline void applySpeed(uint32_t twbr, uint8_t prescalerBits) {
+inline void applySpeed(uint32_t twbr, uint8_t prescalerBits, uint32_t) {
   WIRESTREAM_TWSR = prescalerBits;
   WIRESTREAM_TWBR = (uint8_t)twbr;
 }
@@ -1427,8 +1431,15 @@ inline Status sendStop(uint32_t loops) {
   return Status::Timeout;
 }
 
-inline void applySpeed(uint32_t baud, uint8_t) {
+inline void applySpeed(uint32_t baud, uint8_t, uint32_t actualHz) {
   WIRESTREAM_MEGA_MBAUD = (uint8_t)baud;
+  uint8_t control = (uint8_t)WIRESTREAM_MEGA_CTRLA;
+  if (actualHz > 400000) {
+    control |= TWI_FMPEN_bm;
+  } else {
+    control &= (uint8_t)~TWI_FMPEN_bm;
+  }
+  WIRESTREAM_MEGA_CTRLA = control;
 }
 
 inline Status startMegaAddress(uint8_t addressByte, uint32_t loops) {
@@ -1534,7 +1545,7 @@ inline Status twiReset() {
 
 inline Status sendStop(uint32_t loops) { return rpWaitStop(loops); }
 
-inline void applySpeed(uint32_t halfPeriod, uint8_t) {
+inline void applySpeed(uint32_t halfPeriod, uint8_t, uint32_t) {
   i2c_hw_t *hw = activeI2c();
   const uint32_t highCount = rpHighCount(halfPeriod);
   const uint32_t lowCount = rpLowCount(halfPeriod);
@@ -1610,7 +1621,9 @@ inline Status twiReset() {
 
 inline Status sendStop(uint32_t loops) { return raStop(loops); }
 
-inline void applySpeed(uint32_t speed, uint8_t) { raSetSpeed(speed); }
+inline void applySpeed(uint32_t speed, uint8_t, uint32_t) {
+  raSetSpeed(speed);
+}
 
 inline Status startCondition(uint32_t loops) {
   return raLastStatus() == Status::Ok
@@ -1642,7 +1655,7 @@ inline Status sendByte(uint8_t, uint32_t, bool = false) {
 inline Status recvByte(uint8_t &, bool, uint32_t, bool = false) {
   return Status::InvalidArg;
 }
-inline void applySpeed(uint32_t, uint8_t) {}
+inline void applySpeed(uint32_t, uint8_t, uint32_t) {}
 #endif
 
 inline Status startAddress(uint8_t addressByte, uint32_t loops) {
@@ -1952,7 +1965,7 @@ private:
 #elif WIRESTREAM_BACKEND_ID == 3
     detail::configureRpPins(pullup, true);
     detail::transactionActive() = false;
-    detail::applySpeed(twbr, prescalerBits);
+    detail::applySpeed(twbr, prescalerBits, speed.actualHz);
 #else
     if (pullup) {
       WIRESTREAM_SDA_PORT |= (uint8_t)(1 << detail::kSdaBit);
@@ -1964,7 +1977,7 @@ private:
 #if WIRESTREAM_BACKEND_ID == 2
     WIRESTREAM_MEGA_MCTRLA = 0;
 #endif
-    detail::applySpeed(twbr, prescalerBits);
+    detail::applySpeed(twbr, prescalerBits, speed.actualHz);
 #if WIRESTREAM_BACKEND_ID == 1
     WIRESTREAM_TWCR = (1 << TWEN);
 #elif WIRESTREAM_BACKEND_ID == 2
@@ -2054,7 +2067,7 @@ public:
     detail::espSetOperation(operations[3], I2C_MASTER_CMD_STOP);
     return detail::espExecute(BusNo, handle, operations, 4, TimeoutUs);
 #else
-    detail::applySpeed(twbr, prescalerBits);
+    detail::applySpeed(twbr, prescalerBits, speed.actualHz);
     Status st = detail::startAddress(0x00, loops);
     if (st == Status::Ok) st = detail::sendByte(cmd, loops, true);
     return detail::finish(st, loops, Stop::Yes);
@@ -2086,7 +2099,7 @@ private:
 #if WIRESTREAM_BACKEND_ID == 4
     // The ESP-IDF device handle carries the selected SCL speed.
 #else
-    detail::applySpeed(twbr, prescalerBits);
+    detail::applySpeed(twbr, prescalerBits, speed.actualHz);
 #endif
   }
 
@@ -2405,7 +2418,8 @@ inline Status probe(uint64_t addr7) {
   return detail::espExecute(BusType::busNo, handle, operations, 3,
                             BusType::timeoutUs);
 #else
-  detail::applySpeed(BusType::twbr, BusType::prescalerBits);
+  detail::applySpeed(BusType::twbr, BusType::prescalerBits,
+                     BusType::speed.actualHz);
 #if WIRESTREAM_BACKEND_ID == 3
   return detail::probeRpAddress(addr7, false, BusType::loops);
 #else
@@ -2435,7 +2449,8 @@ inline Status writeReg(uint64_t addr7, uint8_t reg, uint8_t val) {
   return detail::espExecute(BusType::busNo, handle, operations, 5,
                             BusType::timeoutUs);
 #else
-  detail::applySpeed(BusType::twbr, BusType::prescalerBits);
+  detail::applySpeed(BusType::twbr, BusType::prescalerBits,
+                     BusType::speed.actualHz);
   Status st = detail::startAddress((uint8_t)(addr7 << 1), BusType::loops);
   if (st == Status::Ok) st = detail::sendByte(reg, BusType::loops);
   if (st == Status::Ok) st = detail::sendByte(val, BusType::loops, true);
@@ -2466,7 +2481,8 @@ inline Status readReg(uint64_t addr7, uint8_t reg, uint8_t &out) {
   return detail::espExecute(BusType::busNo, handle, operations, 7,
                             BusType::timeoutUs);
 #else
-  detail::applySpeed(BusType::twbr, BusType::prescalerBits);
+  detail::applySpeed(BusType::twbr, BusType::prescalerBits,
+                     BusType::speed.actualHz);
   Status st = detail::startAddress((uint8_t)(addr7 << 1), BusType::loops);
   if (st == Status::Ok) st = detail::sendByte(reg, BusType::loops);
   if (st == Status::Ok)
@@ -2502,7 +2518,7 @@ inline Status writeRaw(uint64_t addr7, const uint8_t *buf, uint16_t len,
                             BusType::timeoutUs);
 #else
   const SpeedConfig speed = detail::speedConfig(sclHz);
-  detail::applySpeed(speed.twbr, speed.prescalerBits);
+  detail::applySpeed(speed.twbr, speed.prescalerBits, speed.actualHz);
   Status st = detail::startAddress((uint8_t)(addr7 << 1), BusType::loops);
   for (uint16_t i = 0; st == Status::Ok && i < len; ++i) {
     st = detail::sendByte(buf[i], BusType::loops,
@@ -2537,7 +2553,7 @@ inline Status readRaw(uint64_t addr7, uint8_t *buf, uint16_t len,
                             BusType::timeoutUs);
 #else
   const SpeedConfig speed = detail::speedConfig(sclHz);
-  detail::applySpeed(speed.twbr, speed.prescalerBits);
+  detail::applySpeed(speed.twbr, speed.prescalerBits, speed.actualHz);
   Status st = detail::startAddress((uint8_t)((addr7 << 1) | 1),
                                    BusType::loops);
 #if WIRESTREAM_BACKEND_ID == 5

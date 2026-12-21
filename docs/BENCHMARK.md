@@ -18,8 +18,8 @@ bash tools/benchmark/run_benchmark.sh
 The script compiles both sketches for every board and prints a Markdown table.
 It reads Flash and global RAM values from Arduino CLI's standard compile
 summary; a failed compile or unrecognized summary stops the run. The two
-sketches are in `tools/benchmark/WirePCA9685/` and
-`tools/benchmark/WirestreamPCA9685/`.
+sketches are in `extras/benchmark/WirePCA9685/` and
+`extras/benchmark/WirestreamPCA9685/`.
 
 ## Equivalent sketch operation
 

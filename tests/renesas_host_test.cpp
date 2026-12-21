@@ -52,6 +52,8 @@ int main() {
   static_assert(detail::speedConfig(400000).actualHz == 400000, "");
   static_assert(!detail::speedConfig(99999).valid, "");
   static_assert(!detail::speedConfig(400001).valid, "");
+  static_assert(!detail::speedConfig(1000000).valid,
+                "RA4M1 core disables Fast-mode Plus");
   static_assert(detail::timeoutLoops(5000) > detail::timeoutLoops(1000), "");
   static_assert(detail::timeoutLoops(0) == 1, "");
   static_assert(Addr10<0x1A3>::headerW == 0xF2, "");

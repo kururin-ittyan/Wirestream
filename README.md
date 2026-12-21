@@ -19,15 +19,23 @@ Wire と Wirestream のコンパイルサイズ比較は
 
 ## 状態
 
-v1.2.0 です。対応バックエンドと検証対象は次のとおりです。
+v1.3.0 です。対応バックエンドと検証対象は次のとおりです。
 
-| バックエンド | 対応ボード | 方式 | ホストテスト / CI コンパイル対象 |
-| --- | --- | --- | --- |
-| Classic AVR TWI | ATmega328P / 168P / 328PB / 2560 / 32U4 | TWI レジスタ直接操作 | ホストモック / Uno・Nano・Mega・Leonardo |
-| megaAVR TWI0 | ATmega4809 / Arduino Nano Every | TWI0 レジスタ直接操作 | ホストモック / Nano Every |
-| RP2040/RP2350 I2C | Raspberry Pi Pico / Pico 2 | I2C レジスタ直接操作（arduino-pico） | ホストモック / Pico・Pico 2 |
-| ESP32 I2C | ESP32 / ESP32-S3 / ESP32-C3 | ESP-IDF I2C master driver | ホストモック / ESP32・M5Stack Core |
-| Renesas RA IIC | RA4M1 / Arduino UNO R4 Minima / WiFi | FSP 初期化 + レジスタ直接ポーリング | ホストモック / UNO R4 Minima・WiFi |
+| バックエンド | 対応ボード | 方式 | SCL 上限 / FMP | ホストテスト / CI コンパイル対象 |
+| --- | --- | --- | --- | --- |
+| Classic AVR TWI | ATmega328P / 168P / 328PB / 2560 / 32U4 | TWI レジスタ直接操作 | 400 kHz。TWBR制約により1 MHz非対応 | ホストモック / Uno・Nano・Mega・Leonardo |
+| megaAVR TWI0 | ATmega4809 / Arduino Nano Every | TWI0 レジスタ直接操作 | 1 MHz。FMPENを設定 | ホストモック / Nano Every |
+| RP2040/RP2350 I2C | Raspberry Pi Pico / Pico 2 | I2C レジスタ直接操作（arduino-pico） | 1 MHz。FSカウンタで生成 | ホストモック / Pico・Pico 2 |
+| ESP32 I2C | ESP32 / ESP32-S3 / ESP32-C3 | ESP-IDF I2C master driver | 1 MHz。IDFドライバに指定 | ホストモック / ESP32・M5Stack Core |
+| Renesas RA IIC | RA4M1 / Arduino UNO R4 Minima / WiFi | FSP 初期化 + レジスタ直接ポーリング | 400 kHz。RA4M1コアでFMP無効 | ホストモック / UNO R4 Minima・WiFi |
+
+1 MHz は megaAVR、RP2040/RP2350、ESP32 で選択できます。SCL の分周値は
+クロックから計算されるため、実際の速度は要求値より低くなる場合があります。
+Classic AVR はTWBR制約、RA4M1 はコア設定（`BSP_FEATURE_IIC_FAST_MODE_PLUS=0`）
+により1 MHz非対応です。Hs-mode（3.4 MHz）は今回の対象外で、全バックエンドで
+未対応です。`Device` の既定 `maxSclHz` は400kHzのままです。対応バックエンドで
+1MHzを使うときは、デバイスの仕様を確認し `sclHz` と `maxSclHz` の両方を
+1MHzに設定してください。
 
 5バックエンドすべてにホストモックテストがあります。CI は表の最終列に記載した
 ボードごとに全 example のコアコンパイルを行う構成です。**5バックエンドすべて、
@@ -35,16 +43,19 @@ v1.2.0 です。対応バックエンドと検証対象は次のとおりです�
 実機で確認が必要です。
 
 ESP32 は `Wire` に依存せず、`driver/i2c_master.h` を使用します。7/10bit
-アドレス、最大400kHz、タイムアウト、traitsによるピン指定、ドライバの
+アドレス、最大1MHz、タイムアウト、traitsによるピン指定、ドライバの
 バスリセットによるリカバリに対応します。既定ピンはvariantの `SDA` / `SCL` で、
 `Bus` の第4テンプレート引数で変更できます。RP2040/RP2350 の既定ピンは
 variantの `SDA` / `SCL`（なければ `PIN_WIRE0_SDA` / `PIN_WIRE0_SCL`）で、
 同様に変更できます。RPのI2Cペリフェラルは10bitアドレスに対応しますが、
-`probe()` はACK確認のため1バイトを読み出して破棄します。
+最大1MHzの Fast-mode Plus までFSタイミングカウンタで設定できます。`probe()` は
+ACK確認のため1バイトを読み出して破棄します。
 
 Renesas RA4M1（`arduino:renesas_uno`）は Wire ライブラリに依存せず、
 FSP IIC マスタードライバで初期化したレジスタを直接ポーリングします。
-7/10bitアドレス、100/400kHz（コアで Fast-mode Plus が有効なら1MHz）、
+7/10bitアドレス、100/400kHzに対応します。現在のArduino RA4M1コアは
+`BSP_FEATURE_IIC_FAST_MODE_PLUS=0` のため、
+1MHz Fast-mode Plusには対応しません。
 タイムアウト、最大9パルスのバスリカバリに対応します。既定ピンはvariantの
 `WIRE_SDA_PIN` / `WIRE_SCL_PIN` で、`Bus` の第4テンプレート引数で変更できます。
 コアの FSP 設定は10bitモードを無効にしているため、10bitの標準アドレス

@@ -28,6 +28,13 @@ typedef Device<Addr7<0x40>, DefaultTraits, I2c1Bus> I2c1Device;
 typedef Bus<400000, 0> ImmediateTimeoutBus;
 typedef Device<Addr7<0x40>, DefaultTraits, ImmediateTimeoutBus>
     ImmediateTimeoutDevice;
+typedef Bus<1000000> FastPlusBus;
+
+struct FastPlusTraits : DefaultTraits {
+  static constexpr uint32_t sclHz = 1000000;
+  static constexpr uint32_t maxSclHz = 1000000;
+};
+typedef Device<Addr7<0x40>, FastPlusTraits, FastPlusBus> FastPlusDevice;
 
 static void resetBus(uint8_t busNo, const uint8_t *script = 0,
                      uint8_t scriptLength = 0) {
@@ -47,7 +54,13 @@ int main() {
   static_assert(detail::speedConfig(100000).valid, "");
   static_assert(detail::speedConfig(10000).valid, "");
   static_assert(!detail::speedConfig(1000).valid, "");
-  static_assert(!detail::speedConfig(400001).valid, "");
+  static_assert(detail::speedConfig(1000000).valid, "");
+  static_assert(detail::speedConfig(1000000).twbr == 63, "");
+  static_assert(detail::speedConfig(1000000).actualHz == 992063, "");
+  static_assert(!detail::speedConfig(1000001).valid, "");
+  static_assert(FastPlusBus::speed.valid, "Bus<1MHz> must compile");
+  static_assert(FastPlusDevice::speed.valid,
+                "Device traits may opt in to 1 MHz");
   static_assert(detail::timeoutLoops(5000) > detail::timeoutLoops(1000), "");
   static_assert(detail::timeoutLoops(0) == 1, "");
 
@@ -60,6 +73,12 @@ int main() {
   CHECK((uint32_t)mockrp2040::i2c0().fs_scl_hcnt ==
         (detail::speedConfig(400000).twbr * 4U) / 5U);
   CHECK(((uint32_t)mockrp2040::i2c0().con & 0x01) != 0);
+
+  // Fast-mode Plus uses the FS timing registers with clock-derived counts.
+  resetBus(0);
+  CHECK(FastPlusBus::begin() == Status::Ok);
+  CHECK((uint32_t)mockrp2040::i2c0().fs_scl_hcnt == 50);
+  CHECK((uint32_t)mockrp2040::i2c0().fs_scl_lcnt == 76);
 
   // Write sends only payload bytes; address and STOP are controller commands.
   {

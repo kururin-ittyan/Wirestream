@@ -24,7 +24,7 @@ For a compiled-size comparison of Wire and Wirestream, see the
 
 ## Status
 
-This is v1.3.0.
+This is v1.4.0.
 
 | Backend | Supported boards | Driver / core | SCL limit / FMP | Host test / CI compile target |
 | --- | --- | --- | --- | --- |
@@ -165,6 +165,10 @@ Examples:
   all 16 channels in one burst
 - [24C32 EEPROM](examples/EEPROM_24C32/EEPROM_24C32.ino) — 16-bit addresses and
   ACK polling
+- [Mixed-speed devices](examples/MixedSpeed/MixedSpeed.ino) — selects per-device
+  SCL rates using traits
+- [Runtime bus scanner](examples/BusScan/BusScan.ino) — probes 7-bit addresses
+  with the runtime API
 - [Wire-style compatibility](examples/WireCompat/WireCompat.ino)
 - [Stream syntax](examples/StreamSyntax/StreamSyntax.ino)
 

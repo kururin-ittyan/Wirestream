@@ -19,7 +19,7 @@ Wire と Wirestream のコンパイルサイズ比較は
 
 ## 状態
 
-v1.3.0 です。対応バックエンドと検証対象は次のとおりです。
+v1.4.0 です。対応バックエンドと検証対象は次のとおりです。
 
 | バックエンド | 対応ボード | 方式 | SCL 上限 / FMP | ホストテスト / CI コンパイル対象 |
 | --- | --- | --- | --- | --- |
@@ -144,6 +144,8 @@ st = wirestream::Stream<Pca9685>() >> wirestream::reg(0x00) >> mode1;
 サンプルは [examples/Basic_PCA9685](examples/Basic_PCA9685/Basic_PCA9685.ino) と
 [examples/PCA9685_Burst16](examples/PCA9685_Burst16/PCA9685_Burst16.ino)（16チャンネルを一括更新）、
 [examples/EEPROM_24C32](examples/EEPROM_24C32/EEPROM_24C32.ino)（16bit アドレスと ACK ポーリング）、
+[examples/MixedSpeed](examples/MixedSpeed/MixedSpeed.ino)（traits でデバイスごとの速度を指定）、
+[examples/BusScan](examples/BusScan/BusScan.ino)（runtime API の I2C スキャナ）、
 [examples/WireCompat](examples/WireCompat/WireCompat.ino)（Wire 風 API）、
 [examples/StreamSyntax](examples/StreamSyntax/StreamSyntax.ino)（ストリーム構文）、
 ホストテストは `tests/run_host_tests.sh` を参照してください。

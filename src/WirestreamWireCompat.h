@@ -110,7 +110,6 @@ class WireCompat {
     transmitting_ = false;
     if (invalidAddress_ || txOverflow_) {
       status_ = Status::InvalidArg;
-      busHeld_ = false;
       txLength_ = 0;
       return 4;
     }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.0 (2026-12-21)
+
+- Second review pass.
+
 ## 1.5.0 (2026-12-21)
 
 - FAQ / troubleshooting guide.

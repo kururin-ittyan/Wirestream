@@ -40,7 +40,7 @@ int main() {
   // Backend / version guards.
   static_assert(WIRESTREAM_BACKEND_ID == 1, "AVR backend expected");
   static_assert(WIRESTREAM_VERSION_MAJOR == 1 &&
-                    WIRESTREAM_VERSION_MINOR == 5 &&
+                    WIRESTREAM_VERSION_MINOR == 6 &&
                     WIRESTREAM_VERSION_PATCH == 0,
                 "version mismatch");
 
@@ -433,6 +433,25 @@ int main() {
     CHECK(compat.read() == 0x5A);
     CHECK(compat.read() == -1);
     CHECK(compat.available() == 0);
+  }
+  {
+    const uint8_t script[] = {0x08, 0x18, 0x28, 0x10, 0x40, 0x58};
+    const uint8_t recv[] = {0xA5};
+    resetMock(script, 6);
+    mocktwi::state().recv(recv, 1);
+    SmallWireCompat compat;
+    CHECK(compat.setClock(100000) == Status::Ok);
+    compat.beginTransmission(0x40);
+    CHECK(compat.write((uint8_t)0x01) == 1);
+    CHECK(compat.endTransmission(0) == 0);
+
+    compat.beginTransmission(0x80);
+    CHECK(compat.endTransmission() == 4);
+    CHECK(compat.lastStatus() == Status::InvalidArg);
+    CHECK(compat.setClock(200000) == Status::InvalidArg);
+    CHECK(compat.requestFrom(0x40, 1) == 1);
+    CHECK(compat.read() == 0xA5);
+    CHECK(mocktwi::state().stopCount == 1);
   }
   {
     const uint8_t addressNack[] = {0x08, 0x20};

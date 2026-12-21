@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 #define WIRESTREAM_VERSION_MAJOR 1
-#define WIRESTREAM_VERSION_MINOR 5
+#define WIRESTREAM_VERSION_MINOR 6
 #define WIRESTREAM_VERSION_PATCH 0
 
 // ---------------------------------------------------------------------------
@@ -2542,11 +2542,13 @@ inline Status readRaw(uint64_t addr7, uint8_t *buf, uint16_t len,
   Status st = detail::ensureEspRuntimeRawDevice<BusType>(sclHz, handle);
   if (st != Status::Ok) return st;
   const uint8_t addressByte = (uint8_t)((addr7 << 1) | 1);
-  i2c_operation_job_t operations[4] = {};
+  i2c_operation_job_t operations[5] = {};
   size_t count = 0;
   detail::espSetOperation(operations[count++], I2C_MASTER_CMD_START);
   detail::espSetWrite(operations[count++], &addressByte, 1);
-  detail::espSetRead(operations[count++], buf, len, I2C_NACK_VAL);
+  if (len > 1)
+    detail::espSetRead(operations[count++], buf, len - 1, I2C_ACK_VAL);
+  detail::espSetRead(operations[count++], buf + len - 1, 1, I2C_NACK_VAL);
   if (stop == Stop::Yes)
     detail::espSetOperation(operations[count++], I2C_MASTER_CMD_STOP);
   return detail::espExecute(BusType::busNo, handle, operations, count,

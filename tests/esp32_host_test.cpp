@@ -151,6 +151,20 @@ int main() {
   CHECK(mockesp32::state().events[mockesp32::state().eventCount - 4].value ==
         (0x42 << 1));
   {
+    mockesp32::State &s = mockesp32::state();
+    const uint8_t firstEvent = s.eventCount;
+    uint8_t rawBytes[2] = {0, 0};
+    CHECK(runtime::readRaw<>(0x45, rawBytes, 2) == Status::Ok);
+    CHECK(rawBytes[0] == 0x5A && rawBytes[1] == 0x5A);
+    CHECK(s.eventCount == firstEvent + 5);
+    CHECK(s.events[firstEvent + 2].type == mockesp32::Read);
+    CHECK(s.events[firstEvent + 2].value == I2C_ACK_VAL);
+    CHECK(s.events[firstEvent + 2].count == 1);
+    CHECK(s.events[firstEvent + 3].type == mockesp32::Read);
+    CHECK(s.events[firstEvent + 3].value == I2C_NACK_VAL);
+    CHECK(s.events[firstEvent + 3].count == 1);
+  }
+  {
     WireCompat<> compat;
     CHECK(compat.begin() == Status::Ok);
     CHECK(compat.setClock(100000) == Status::Ok);
@@ -167,15 +181,28 @@ int main() {
     CHECK(mockesp32::state().events[stopsBeforeRead].type == mockesp32::Start);
     CHECK(mockesp32::state().events[mockesp32::state().eventCount - 1].type ==
           mockesp32::Stop);
+    const uint8_t twoByteReadStart = mockesp32::state().eventCount;
+    CHECK(compat.requestFrom(0x44, 2) == 2);
+    CHECK(compat.read() == 0x5A && compat.read() == 0x5A);
+    CHECK(mockesp32::state().events[twoByteReadStart + 2].type ==
+          mockesp32::Read);
+    CHECK(mockesp32::state().events[twoByteReadStart + 2].value == I2C_ACK_VAL);
+    CHECK(mockesp32::state().events[twoByteReadStart + 3].type ==
+          mockesp32::Read);
+    CHECK(mockesp32::state().events[twoByteReadStart + 3].value ==
+          I2C_NACK_VAL);
   }
 
   // Pin traits, bus recovery and teardown.
   CHECK(CustomBus::begin(true) == Status::Ok);
   CHECK(mockesp32::state().buses[1].config.sda_io_num == 8);
   CHECK(mockesp32::state().buses[1].config.scl_io_num == 9);
+  const uint8_t customDeviceIndex = mockesp32::state().deviceCount;
   CHECK(CustomDevice::writeReg(0x01, 0x02) == Status::Ok);
-  CHECK(mockesp32::state().devices[5].config.scl_speed_hz == 400000);
-  CHECK(mockesp32::state().devices[5].config.scl_wait_us == 2500);
+  CHECK(mockesp32::state().devices[customDeviceIndex].config.scl_speed_hz ==
+        400000);
+  CHECK(mockesp32::state().devices[customDeviceIndex].config.scl_wait_us ==
+        2500);
   CHECK(NoWaitDevice::probe() == Status::Ok);
   CHECK(mockesp32::state().lastTimeoutMs == 0);
   const uint8_t resetsBeforeRecovery = mockesp32::state().resetCount;

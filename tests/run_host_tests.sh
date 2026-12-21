@@ -4,6 +4,10 @@ set -u
 cd "$(dirname "$0")"
 CXX="${CXX:-g++}"
 FLAGS="-std=c++11 -Wall -Wextra -Werror"
+if [ "${WIRESTREAM_SANITIZE:-0}" = "1" ]; then
+  FLAGS="$FLAGS -fsanitize=address,undefined -fno-omit-frame-pointer"
+  echo "== AddressSanitizer + UndefinedBehaviorSanitizer =="
+fi
 
 echo "== host_test =="
 $CXX $FLAGS -o /tmp/wirestream_host_test host_test.cpp || exit 1

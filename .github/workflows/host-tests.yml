@@ -13,3 +13,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash tests/run_host_tests.sh
+
+  host-tests-sanitized:
+    runs-on: ubuntu-latest
+    env:
+      WIRESTREAM_SANITIZE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tests/run_host_tests.sh

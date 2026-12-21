@@ -20,7 +20,7 @@ Wire と Wirestream のコンパイルサイズ比較は
 
 ## 状態
 
-v1.7.0 です。対応バックエンドと検証対象は次のとおりです。
+v1.8.0 です。対応バックエンドと検証対象は次のとおりです。
 
 | バックエンド | 対応ボード | 方式 | SCL 上限 / FMP | ホストテスト / CI コンパイル対象 |
 | --- | --- | --- | --- | --- |
@@ -41,7 +41,8 @@ Classic AVR はTWBR制約、RA4M1 はコア設定（`BSP_FEATURE_IIC_FAST_MODE_P
 5バックエンドすべてにホストモックテストがあります。CI は表の最終列に記載した
 ボードごとに全 example のコアコンパイルを行う構成です。**5バックエンドすべて、
 実機での動作は未確認です。** 実バス波形、SCL 精度、エラー復帰後の再利用性は
-実機で確認が必要です。
+実機で確認が必要です。ホストテストは通常実行に加えて AddressSanitizer と
+UndefinedBehaviorSanitizer を有効にした実行も CI で行います。
 
 ESP32 は `Wire` に依存せず、`driver/i2c_master.h` を使用します。7/10bit
 アドレス、最大1MHz、タイムアウト、traitsによるピン指定、ドライバの
@@ -149,4 +150,6 @@ st = wirestream::Stream<Pca9685>() >> wirestream::reg(0x00) >> mode1;
 [examples/BusScan](examples/BusScan/BusScan.ino)（runtime API の I2C スキャナ）、
 [examples/WireCompat](examples/WireCompat/WireCompat.ino)（Wire 風 API）、
 [examples/StreamSyntax](examples/StreamSyntax/StreamSyntax.ino)（ストリーム構文）、
-ホストテストは `tests/run_host_tests.sh` を参照してください。
+ホストテストは `bash tests/run_host_tests.sh` で実行できます。
+AddressSanitizer と UndefinedBehaviorSanitizer を有効にする場合は
+`WIRESTREAM_SANITIZE=1 bash tests/run_host_tests.sh` を実行してください。

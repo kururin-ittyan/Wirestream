@@ -40,7 +40,7 @@ identical error-handling or timeout semantics.
 
 ## Measured results
 
-Measured on 2026-12-21 with Arduino CLI 1.6.1. The installed board-core
+Measured on 2026-12-21 (Wirestream 1.8.0) with Arduino CLI 1.6.1. The installed board-core
 versions were:
 
 | Core | Version |
@@ -53,12 +53,12 @@ versions were:
 
 | Board | Core | Wire Flash (B) | Wire RAM (B) | Wirestream Flash (B) | Wirestream RAM (B) | Flash Δ (B) | RAM Δ (B) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `arduino:avr:uno` | `arduino:avr@1.8.8` | 3010 | 226 | 1162 | 10 | -1848 | -216 |
-| `arduino:avr:nano` | `arduino:avr@1.8.8` | 3010 | 226 | 1162 | 10 | -1848 | -216 |
-| `arduino:megaavr:nona4809` | `arduino:megaavr@1.8.8` | 3340 | 330 | 1554 | 23 | -1786 | -307 |
-| `rp2040:rp2040:rpipico` | `rp2040:rp2040@6.5.0` | 58228 | 9112 | 55200 | 8844 | -3028 | -268 |
-| `esp32:esp32:esp32` | `esp32:esp32@4.0.0` | 293589 | 24352 | 278229 | 23064 | -15360 | -1288 |
-| `arduino:renesas_uno:minima` | `arduino:renesas_uno@1.6.0` | 44824 | 5096 | 41708 | 4324 | -3116 | -772 |
+| `arduino:avr:uno` | `arduino:avr@1.8.8` | 3010 | 226 | 1276 | 25 | -1734 | -201 |
+| `arduino:avr:nano` | `arduino:avr@1.8.8` | 3010 | 226 | 1276 | 25 | -1734 | -201 |
+| `arduino:megaavr:nona4809` | `arduino:megaavr@1.8.8` | 3340 | 330 | 1694 | 38 | -1646 | -292 |
+| `rp2040:rp2040:rpipico` | `rp2040:rp2040@6.5.0` | 58228 | 9112 | 55320 | 8868 | -2908 | -244 |
+| `esp32:esp32:esp32` | `esp32:esp32@4.0.0` | 293589 | 24352 | 278365 | 23088 | -15224 | -1264 |
+| `arduino:renesas_uno:minima` | `arduino:renesas_uno@1.6.0` | 44824 | 5096 | 41796 | 4352 | -3028 | -744 |
 
 Flash and RAM values are bytes reported by each board core's Arduino CLI
 compiler summary; RAM is global/static allocation and excludes stack and

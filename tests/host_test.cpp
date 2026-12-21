@@ -40,7 +40,7 @@ int main() {
   // Backend / version guards.
   static_assert(WIRESTREAM_BACKEND_ID == 1, "AVR backend expected");
   static_assert(WIRESTREAM_VERSION_MAJOR == 1 &&
-                    WIRESTREAM_VERSION_MINOR == 7 &&
+                    WIRESTREAM_VERSION_MINOR == 8 &&
                     WIRESTREAM_VERSION_PATCH == 0,
                 "version mismatch");
 

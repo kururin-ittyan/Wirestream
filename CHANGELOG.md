@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.0 (2026-12-21)
+
+- Sanitizer host tests in CI.
+
 ## 1.7.0 (2026-12-21)
 
 - Resolve review follow-ups.

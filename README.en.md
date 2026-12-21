@@ -25,7 +25,7 @@ For a compiled-size comparison of Wire and Wirestream, see the
 
 ## Status
 
-This is v1.7.0.
+This is v1.8.0.
 
 | Backend | Supported boards | Driver / core | SCL limit / FMP | Host test / CI compile target |
 | --- | --- | --- | --- | --- |
@@ -47,7 +47,8 @@ Host-mock tests cover all five backends. The compile workflow builds every
 example for each board listed in the final column.
 **Operation on physical boards has not been verified for any of the five
 backends.** Bus waveforms, SCL accuracy, and reuse after error recovery still
-need hardware validation.
+need hardware validation. In addition to the regular host tests, CI runs the
+host suite with AddressSanitizer and UndefinedBehaviorSanitizer enabled.
 
 The RP2040/RP2350 direct-register I2C backend supports the Raspberry Pi Pico /
 Pico 2 (arduino-pico). The ESP32 / ESP32-S3 / ESP32-C3 backend uses the ESP-IDF
@@ -173,4 +174,6 @@ Examples:
 - [Wire-style compatibility](examples/WireCompat/WireCompat.ino)
 - [Stream syntax](examples/StreamSyntax/StreamSyntax.ino)
 
-Run host tests with `bash tests/run_host_tests.sh`.
+Run host tests with `bash tests/run_host_tests.sh`. To enable
+AddressSanitizer and UndefinedBehaviorSanitizer, run
+`WIRESTREAM_SANITIZE=1 bash tests/run_host_tests.sh`.

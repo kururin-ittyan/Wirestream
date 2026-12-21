@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 #define WIRESTREAM_VERSION_MAJOR 1
-#define WIRESTREAM_VERSION_MINOR 7
+#define WIRESTREAM_VERSION_MINOR 8
 #define WIRESTREAM_VERSION_PATCH 0
 
 // ---------------------------------------------------------------------------

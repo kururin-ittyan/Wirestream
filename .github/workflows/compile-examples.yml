@@ -1,0 +1,92 @@
+name: Compile examples
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - fqbn: arduino:avr:uno
+            core: arduino:avr
+            additional_url: ""
+          - fqbn: arduino:avr:nano
+            core: arduino:avr
+            additional_url: ""
+          - fqbn: arduino:avr:mega
+            core: arduino:avr
+            additional_url: ""
+          - fqbn: arduino:avr:leonardo
+            core: arduino:avr
+            additional_url: ""
+          - fqbn: arduino:megaavr:nona4809
+            core: arduino:megaavr
+            additional_url: ""
+          - fqbn: rp2040:rp2040:rpipico
+            core: rp2040:rp2040
+            additional_url: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+          - fqbn: rp2040:rp2040:rpipico2
+            core: rp2040:rp2040
+            additional_url: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+          - fqbn: esp32:esp32:esp32
+            core: esp32:esp32
+            additional_url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          - fqbn: esp32:esp32:m5stack_core
+            core: esp32:esp32
+            additional_url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          - fqbn: arduino:renesas_uno:minima
+            core: arduino:renesas_uno
+            additional_url: ""
+          - fqbn: arduino:renesas_uno:unor4wifi
+            core: arduino:renesas_uno
+            additional_url: ""
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.arduino15/packages
+          key: ${{ runner.os }}-arduino-core-${{ matrix.core }}-${{ hashFiles('.github/workflows/compile-examples.yml') }}
+
+      - name: Install board core
+        env:
+          ADDITIONAL_URL: ${{ matrix.additional_url }}
+          CORE: ${{ matrix.core }}
+        run: |
+          if [ -n "$ADDITIONAL_URL" ]; then
+            arduino-cli core update-index --additional-urls "$ADDITIONAL_URL"
+            arduino-cli core install "$CORE" --additional-urls "$ADDITIONAL_URL"
+          else
+            arduino-cli core update-index
+            arduino-cli core install "$CORE"
+          fi
+
+      - name: Compile all examples
+        env:
+          FQBN: ${{ matrix.fqbn }}
+        run: |
+          set -e
+          found=0
+          for example in examples/*/; do
+            [ -d "$example" ] || continue
+            found=1
+            echo "Compiling $example for $FQBN"
+            arduino-cli compile \
+              --fqbn "$FQBN" \
+              --library "$GITHUB_WORKSPACE" \
+              "$example"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No examples found"
+            exit 1
+          fi

@@ -1,0 +1,82 @@
+# Changelog
+
+## 1.2.0 (2026-12-21)
+
+- ストリーム構文（opt-in）開発中。
+
+## 1.1.0 (2026-12-21)
+
+- CI ボード網羅拡張 開発中。
+
+## 1.0.0 (2026-12-21)
+
+- Classic AVR TWI、megaAVR TWI0、RP2040/RP2350、ESP32、Renesas RA の
+  5 バックエンドを備えた、C++11 対応のヘッダオンリー I2C マスター API。
+- 7bit / 10bit の型付きアドレス、実行時 7bit アドレス API、コンパイル時の
+  SCL 速度・タイムアウト設定、ステータス通知とバスリカバリ。
+- `WirestreamWireCompat.h` にオプトイン式の TwoWire 風 API を追加。
+  既定32バイトの固定送受信バッファはテンプレートまたはマクロで変更可能。
+- 各バックエンドのホストモックテスト、ボード別コンパイル CI、使用例、
+  API リファレンス、英語 README を整備。
+- 実機動作は5バックエンドすべて未確認。
+
+## 0.9.0 (2026-12-21)
+
+- Wire 互換シム（opt-in）開発中。
+
+## 0.8.0 (2026-12-21)
+
+- レビュー残課題の解消と英語 README 開発中。
+
+## 0.7.0 (2026-12-21)
+
+- 全体コードレビューと修正 開発中。
+
+## 0.6.0 (2026-12-21)
+
+- API リファレンスと EEPROM 例、コンパイル CI 開発中。
+
+## 0.5.0 (2026-12-21)
+
+- Renesas RA4M1 バックエンド開発中。
+
+## 0.4.0 (2026-12-21)
+
+- ESP32 / ESP32-S3 / ESP32-C3 向けESP-IDF I2C master driverバックエンドを追加。
+- 10bitアドレス、constexpr SCL速度、タイムアウト、traitsによるピン指定、
+  ドライバのバスリセットによるリカバリを追加。
+- ESP32ホストモックテストとArduino-ESP32コアのコンパイル検証を追加
+  （実機未確認）。
+
+## 0.3.0 (2026-12-21)
+
+- RP2040 / RP2350（arduino-pico）向けのI2C0/I2C1レジスタ直接バックエンドを追加。
+- I2Cペリフェラルの10bitアドレスモード、constexpr SCL設定、タイムアウト、
+  バスリカバリ、traitsによるピン指定を実装。
+- RP2040ホストレジスタモック検証とPico/Pico 2のコアコンパイルを追加
+  （実機未確認）。
+
+## 0.2.0 (2026-12-21)
+
+- GitHub Actions によるホストテスト CI を追加。
+- 未カバー公開 API のホストテストを追加。
+- PCA9685 の16チャンネル一括バースト更新例を追加。
+- ATmega4809 / Nano Every 向け megaAVR TWI0 バックエンドとホストモック検証を追加（実機未確認）。
+- Pinstream と同じライセンスの LICENSE を追加。
+
+## 0.1.0 (2026-12-21)
+
+Phase 1 prototype (AVR TWI backend).
+
+- `Addr7` / `Addr10` compile-time address types (reserved addresses and
+  out-of-range 10-bit addresses are compile errors).
+- `Status` enum (Ok / AddrNack / DataNack / Timeout / BusStuck /
+  ArbitrationLost / InvalidArg).
+- Compile-time SCL speed to TWBR/prescaler calculation
+  (closest speed not above the request; TWBR < 10 rejected).
+- `Bus<>` begin/end/recover/generalCall, bus recovery (SCL 9 pulses).
+- `Device<>` writeReg/readReg/write/read/writeGen/writeProgmem/
+  writeRaw/readRaw/probe/waitReady, 16-bit register and data helpers,
+  per-device SCL speed switching via traits.
+- Runtime-address API (`wirestream::runtime`) for bus scans.
+- Host tests with a register mock, including compile-failure expectations.

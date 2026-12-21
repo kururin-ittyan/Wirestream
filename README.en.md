@@ -25,7 +25,7 @@ For a compiled-size comparison of Wire and Wirestream, see the
 
 ## Status
 
-This is v1.6.0.
+This is v1.7.0.
 
 | Backend | Supported boards | Driver / core | SCL limit / FMP | Host test / CI compile target |
 | --- | --- | --- | --- | --- |

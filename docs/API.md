@@ -28,7 +28,10 @@ enum class Stop : uint8_t { No = 0, Yes = 1 };
 | `InvalidArg` | NULL バッファ、長さ 0 などの不正な引数 |
 
 `Stop` 引数を取る書き込み API は既定で `Stop::Yes` です。`Stop::No` は
-その転送の末尾で STOP を発行しません。
+その転送の末尾で STOP を発行しません。STOP なしでバスを保持している間は、
+同じバス上の後続転送も同じ実効 SCL 速度で行う必要があります。速度が異なる
+転送は、バス上で処理を始める前に `InvalidArg` を返します。STOP を発行する
+転送、成功した `recover()`、または `end()` で保持状態が解除されます。
 
 ## アドレス型
 
@@ -109,7 +112,8 @@ static void BusType::select();
 
 `Bus<SclHz, TimeoutUs, BusNo, BusTraits>` は速度・転送タイムアウト・
 バス番号・ピン設定を型で指定します。`begin()` はバスを初期化し、バスが
-Low に張り付いていればリカバリも試みます。`pullup` は内部プルアップを
+Low に張り付いていればリカバリも試みます。STOP なし転送でバスを保持中の
+`begin()` は `InvalidArg` を返し、再初期化しません。`pullup` は内部プルアップを
 有効にする指定です（外付けプルアップを推奨）。`recover()` は手動リカバリ後、
 バスを再初期化します。`end()` はバックエンドのバス資源を解放します。
 `TimeoutUs == 0` は待機なしです。ポーリング系は各状態を一度だけ確認し、
@@ -284,7 +288,9 @@ void setup() {
 2 つのバッファ領域で合計 `2 * BufferSize` バイトの RAM を使い、これとは別に
 少量の状態領域を持ちます。
 `setClock()` はバックエンドが実現可能な速度のみ受け付け、転送中または STOP なし
-転送でバスを保持している間は `InvalidArg` です。
+転送でバスを保持している間は `InvalidArg` です。`begin()` も送信準備中または
+STOP なし転送でバスを保持中の場合は `InvalidArg` を返し、送信・受信バッファや
+保持状態を変更しません。
 
 API は `begin`、`setClock`、`beginTransmission`、`write`、`endTransmission(stop)`、
 `requestFrom(addr, qty, stop)`、`available`、`read`、`peek`、`flush` を提供します。

@@ -31,6 +31,10 @@ class WireCompat {
         busHeld_(false) {}
 
   Status begin(bool pullup = false) {
+    if (transmitting_ || detail::transferHeld(BusType::busNo)) {
+      status_ = Status::InvalidArg;
+      return status_;
+    }
     txLength_ = 0;
     rxLength_ = 0;
     rxIndex_ = 0;
@@ -44,7 +48,10 @@ class WireCompat {
   }
 
   Status setClock(uint32_t sclHz) {
-    if (transmitting_ || busHeld_ || !detail::speedConfig(sclHz).valid) {
+    const SpeedConfig speed = detail::speedConfig(sclHz);
+    if (transmitting_ || busHeld_ || !speed.valid ||
+        detail::checkTransferSpeed(BusType::busNo, speed.actualHz) !=
+            Status::Ok) {
       status_ = Status::InvalidArg;
       return status_;
     }

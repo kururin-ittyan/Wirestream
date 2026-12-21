@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0 (2026-12-21)
+
+- Resolve review follow-ups.
+
 ## 1.6.0 (2026-12-21)
 
 - Second review pass.

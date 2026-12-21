@@ -151,6 +151,22 @@ int main() {
   CHECK(mockrenesas::state().eventCount == 0);
 
   {
+    const uint8_t payload[] = {0x5A};
+    CHECK(runtime::writeRaw<>(0x40, payload, 1, Stop::No, 100000) ==
+          Status::Ok);
+    const uint8_t eventsBeforeMismatch = mockrenesas::state().eventCount;
+    CHECK(mockrenesas::state().active);
+    CHECK(runtime::writeRaw<>(0x40, payload, 1, Stop::Yes, 400000) ==
+          Status::InvalidArg);
+    CHECK(mockrenesas::state().eventCount == eventsBeforeMismatch);
+    CHECK(Bus<>::begin() == Status::InvalidArg);
+    CHECK(runtime::writeRaw<>(0x40, payload, 1, Stop::Yes, 100000) ==
+          Status::Ok);
+    CHECK(!mockrenesas::state().active);
+    CHECK(findLastEvent(mockrenesas::Stop) != 255);
+  }
+
+  {
     WireCompat<> compat;
     CHECK(compat.begin() == Status::Ok);
     CHECK(compat.setClock(100000) == Status::Ok);

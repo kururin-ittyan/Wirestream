@@ -40,7 +40,7 @@ int main() {
   // Backend / version guards.
   static_assert(WIRESTREAM_BACKEND_ID == 1, "AVR backend expected");
   static_assert(WIRESTREAM_VERSION_MAJOR == 1 &&
-                    WIRESTREAM_VERSION_MINOR == 6 &&
+                    WIRESTREAM_VERSION_MINOR == 7 &&
                     WIRESTREAM_VERSION_PATCH == 0,
                 "version mismatch");
 
@@ -375,6 +375,23 @@ int main() {
     CHECK(mocktwi::state().startCount == 2);
   }
 
+  // STOP::No keeps the bus at its current speed until a STOP completes.
+  {
+    const uint8_t script[] = {0x08, 0x18, 0x28, 0x10, 0x18, 0x28};
+    const uint8_t payload[] = {0x5A};
+    resetMock(script, 6);
+    CHECK(runtime::writeRaw<>(0x40, payload, 1, Stop::No, 100000) ==
+          Status::Ok);
+    const int sentBeforeMismatch = mocktwi::state().sentLen;
+    CHECK(runtime::writeRaw<>(0x40, payload, 1, Stop::Yes, 400000) ==
+          Status::InvalidArg);
+    CHECK(mocktwi::state().sentLen == sentBeforeMismatch);
+    CHECK(Bus<>::begin() == Status::InvalidArg);
+    CHECK(runtime::writeRaw<>(0x40, payload, 1, Stop::Yes, 100000) ==
+          Status::Ok);
+    CHECK(mocktwi::state().stopCount == 1);
+  }
+
   // The opt-in Wire-style shim buffers only its own bounded writes and
   // delegates each transfer to the runtime raw API.
   {
@@ -404,6 +421,18 @@ int main() {
     CHECK(mocktwi::state().startCount == 0);
   }
   {
+    const uint8_t script[] = {0x08, 0x18, 0x28};
+    resetMock(script, 3);
+    SmallWireCompat compat;
+    CHECK(compat.begin() == Status::Ok);
+    compat.beginTransmission(0x40);
+    CHECK(compat.write((uint8_t)0x12) == 1);
+    CHECK(compat.begin() == Status::InvalidArg);
+    CHECK(compat.lastStatus() == Status::InvalidArg);
+    CHECK(compat.endTransmission() == 0);
+    CHECK(mocktwi::state().sent[1] == 0x12);
+  }
+  {
     const uint8_t script[] = {0x08, 0x18};
     resetMock(script, 2);
     SmallWireCompat compat;
@@ -423,6 +452,7 @@ int main() {
     CHECK(compat.write((uint8_t)0x01) == 1);
     CHECK(compat.endTransmission(0) == 0);
     CHECK(mocktwi::state().stopCount == 0);
+    CHECK(compat.begin() == Status::InvalidArg);
     CHECK(compat.setClock(200000) == Status::InvalidArg);
     CHECK(compat.requestFrom(0x40, 3) == 2);
     CHECK(mocktwi::state().startCount == 2);

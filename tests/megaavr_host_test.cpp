@@ -271,6 +271,24 @@ int main() {
     CHECK(megaavr_mock::state().mbaud == detail::speedConfig(100000).twbr);
   }
 
+  // STOP::No permits same-speed chaining but rejects a speed change.
+  {
+    const uint8_t script[] = {TWI_WIF_bm, TWI_WIF_bm,
+                              TWI_WIF_bm, TWI_WIF_bm};
+    const uint8_t payload[] = {0x5A};
+    resetMock(script, 4);
+    CHECK(runtime::writeRaw<>(0x40, payload, 1, Stop::No, 100000) ==
+          Status::Ok);
+    const int sentBeforeMismatch = megaavr_mock::state().sentLen;
+    CHECK(runtime::writeRaw<>(0x40, payload, 1, Stop::Yes, 400000) ==
+          Status::InvalidArg);
+    CHECK(megaavr_mock::state().sentLen == sentBeforeMismatch);
+    CHECK(Bus<>::begin() == Status::InvalidArg);
+    CHECK(runtime::writeRaw<>(0x40, payload, 1, Stop::Yes, 100000) ==
+          Status::Ok);
+    CHECK(megaavr_mock::state().stopCount == 1);
+  }
+
   // end() disables the peripheral.
   {
     resetMock(0, 0);

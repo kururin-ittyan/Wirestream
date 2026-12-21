@@ -122,6 +122,25 @@ int main() {
     CHECK((s.command[3] & 0x200) != 0);
   }
 
+  // STOP::No keeps the selected timing until a same-speed STOP completes.
+  {
+    const uint8_t script[] = {0, 0};
+    const uint8_t payload[] = {0x5A};
+    resetBus(0, script, 2);
+    CHECK(runtime::writeRaw<>(0x40, payload, 1, Stop::No, 100000) ==
+          Status::Ok);
+    const uint16_t commandsBeforeMismatch =
+        mockrp2040::state(0).commandCount;
+    CHECK(runtime::writeRaw<>(0x40, payload, 1, Stop::Yes, 400000) ==
+          Status::InvalidArg);
+    CHECK(mockrp2040::state(0).commandCount == commandsBeforeMismatch);
+    CHECK(Bus<>::begin() == Status::InvalidArg);
+    CHECK(runtime::writeRaw<>(0x40, payload, 1, Stop::Yes, 100000) ==
+          Status::Ok);
+    CHECK(mockrp2040::state(0).commandCount == commandsBeforeMismatch + 1);
+    CHECK((mockrp2040::state(0).command[commandsBeforeMismatch] & 0x200) != 0);
+  }
+
   // The RP I2C controller emits the complete 10-bit address sequence.
   {
     const uint8_t script[] = {0, 0};

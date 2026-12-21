@@ -100,6 +100,7 @@ int main() {
     CHECK(s.events[s.eventCount - 1].type == mockesp32::Write);
     CHECK(s.events[s.eventCount - 1].value == 0xBB);
   }
+  CHECK(SlowDevice::writeReg(0x1234, 0xCC) == Status::Ok);
 
   // 10-bit address mode is configured natively by ESP-IDF.
   CHECK(TenBit::writeReg(0x10, 0xC3) == Status::Ok);
@@ -163,6 +164,23 @@ int main() {
     CHECK(s.events[firstEvent + 3].type == mockesp32::Read);
     CHECK(s.events[firstEvent + 3].value == I2C_NACK_VAL);
     CHECK(s.events[firstEvent + 3].count == 1);
+  }
+  {
+    mockesp32::State &s = mockesp32::state();
+    const uint8_t payload[] = {0x5A};
+    s.eventCount = 0;
+    const uint8_t firstEvent = s.eventCount;
+    CHECK(runtime::writeRaw<>(0x46, payload, 1, Stop::No, 100000) ==
+          Status::Ok);
+    const uint8_t afterNoStop = s.eventCount;
+    CHECK(afterNoStop > firstEvent);
+    CHECK(runtime::writeRaw<>(0x46, payload, 1, Stop::Yes, 400000) ==
+          Status::InvalidArg);
+    CHECK(s.eventCount == afterNoStop);
+    CHECK(Bus<>::begin() == Status::InvalidArg);
+    CHECK(runtime::writeRaw<>(0x46, payload, 1, Stop::Yes, 100000) ==
+          Status::Ok);
+    CHECK(s.events[s.eventCount - 1].type == mockesp32::Stop);
   }
   {
     WireCompat<> compat;

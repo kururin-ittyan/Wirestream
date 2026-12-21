@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 #define WIRESTREAM_VERSION_MAJOR 1
-#define WIRESTREAM_VERSION_MINOR 6
+#define WIRESTREAM_VERSION_MINOR 7
 #define WIRESTREAM_VERSION_PATCH 0
 
 // ---------------------------------------------------------------------------
@@ -250,6 +250,49 @@ struct SpeedConfig {
 };
 
 namespace detail {
+
+struct ChainedTransferState {
+  uint32_t speedHz;
+  bool active;
+};
+
+inline ChainedTransferState *chainedTransferState(uint8_t busNo) {
+  static ChainedTransferState states[3] = {};
+  return busNo < 3 ? &states[busNo] : 0;
+}
+
+inline bool transferHeld(uint8_t busNo) {
+  ChainedTransferState *state = chainedTransferState(busNo);
+  return state && state->active;
+}
+
+inline Status checkTransferSpeed(uint8_t busNo, uint32_t speedHz) {
+  ChainedTransferState *state = chainedTransferState(busNo);
+  if (!state || (state->active && state->speedHz != speedHz))
+    return Status::InvalidArg;
+  return Status::Ok;
+}
+
+inline void recordTransfer(uint8_t busNo, uint32_t speedHz, Stop stop,
+                           Status status) {
+  ChainedTransferState *state = chainedTransferState(busNo);
+  if (!state || status == Status::InvalidArg || status == Status::BusStuck)
+    return;
+  if (status == Status::Ok && stop == Stop::No) {
+    state->speedHz = speedHz;
+    state->active = true;
+  } else {
+    state->speedHz = 0;
+    state->active = false;
+  }
+}
+
+inline void clearTransfer(uint8_t busNo) {
+  ChainedTransferState *state = chainedTransferState(busNo);
+  if (!state) return;
+  state->speedHz = 0;
+  state->active = false;
+}
 
 #if WIRESTREAM_BACKEND_ID == 1 && defined(WIRESTREAM_ALLOW_LOW_TWBR)
 static constexpr bool kAllowLowTwbr = true;
@@ -552,11 +595,13 @@ inline Status ensureEspDevice(i2c_master_dev_handle_t &handle) {
   EspDeviceSlot &slot =
       espDeviceSlot<BusNo, SdaPin, SclPin, SpeedHz, TimeoutUs, Address,
                     TenBit>();
+  Status status = checkTransferSpeed(BusNo, SpeedHz);
+  if (status != Status::Ok) return status;
   const int16_t sdaPin =
       SdaPin < 0 ? espDefaultSdaPin() : SdaPin;
   const int16_t sclPin =
       SclPin < 0 ? espDefaultSclPin() : SclPin;
-  Status status = ensureEspBus(BusNo, sdaPin, sclPin, false);
+  status = ensureEspBus(BusNo, sdaPin, sclPin, false);
   if (status != Status::Ok) return status;
   EspBusContext &context = espBus(BusNo);
   if (!slot.handle) {
@@ -601,13 +646,18 @@ inline void espSetRead(i2c_operation_job_t &op, uint8_t *data, size_t size,
 
 inline Status espExecute(uint8_t busNo, i2c_master_dev_handle_t handle,
                          i2c_operation_job_t *operations, size_t count,
-                         uint32_t timeoutUs) {
-  const Status status = espStatus(i2c_master_execute_defined_operations(
+                         uint32_t timeoutUs, uint32_t speedHz, Stop stop) {
+  Status status = checkTransferSpeed(busNo, speedHz);
+  if (status != Status::Ok) return status;
+  status = espStatus(i2c_master_execute_defined_operations(
       handle, operations, count, espTimeoutMs(timeoutUs)));
-  if (status == Status::Ok || status == Status::InvalidArg) return status;
-  const Status resetStatus =
-      espStatus(i2c_master_bus_reset(espBus(busNo).handle));
-  return resetStatus == Status::Ok ? status : resetStatus;
+  if (status != Status::Ok && status != Status::InvalidArg) {
+    const Status resetStatus =
+        espStatus(i2c_master_bus_reset(espBus(busNo).handle));
+    if (resetStatus != Status::Ok) status = resetStatus;
+  }
+  recordTransfer(busNo, speedHz, stop, status);
+  return status;
 }
 
 template <uint8_t BusNo, int16_t SdaPin, int16_t SclPin, uint32_t SpeedHz,
@@ -632,11 +682,13 @@ inline uint32_t &espRuntimeRawSpeed() {
 template <typename BusType>
 inline Status ensureEspRuntimeRawDevice(uint32_t speedHz,
                                         i2c_master_dev_handle_t &handle) {
+  Status status = checkTransferSpeed(BusType::busNo, speedHz);
+  if (status != Status::Ok) return status;
   const int16_t sda =
       BusType::sdaPin < 0 ? espDefaultSdaPin() : BusType::sdaPin;
   const int16_t scl =
       BusType::sclPin < 0 ? espDefaultSclPin() : BusType::sclPin;
-  Status status = ensureEspBus(BusType::busNo, sda, scl, false);
+  status = ensureEspBus(BusType::busNo, sda, scl, false);
   if (status != Status::Ok) return status;
 
   EspDeviceSlot &slot = espRuntimeRawSlot<BusType>();
@@ -1658,6 +1710,14 @@ inline Status recvByte(uint8_t &, bool, uint32_t, bool = false) {
 inline void applySpeed(uint32_t, uint8_t, uint32_t) {}
 #endif
 
+inline Status applySpeedChecked(uint8_t busNo, uint32_t twbr,
+                                uint8_t prescalerBits, uint32_t actualHz) {
+  const Status status = checkTransferSpeed(busNo, actualHz);
+  if (status != Status::Ok) return status;
+  applySpeed(twbr, prescalerBits, actualHz);
+  return Status::Ok;
+}
+
 inline Status startAddress(uint8_t addressByte, uint32_t loops) {
 #if WIRESTREAM_BACKEND_ID == 1
   Status st = startCondition(loops);
@@ -1697,7 +1757,7 @@ inline void releaseAfterArbitration() {
 #endif
 }
 
-inline Status finish(Status st, uint32_t loops, Stop stop) {
+inline Status finishCore(Status st, uint32_t loops, Stop stop) {
   bool stopAttempted = false;
 #if WIRESTREAM_BACKEND_ID == 3 || WIRESTREAM_BACKEND_ID == 4
   (void)stopAttempted;
@@ -1735,14 +1795,22 @@ inline Status finish(Status st, uint32_t loops, Stop stop) {
   return st;
 }
 
+inline Status finish(Status st, uint32_t loops, Stop stop, uint8_t busNo,
+                     uint32_t speedHz) {
+  const Status result = finishCore(st, loops, stop);
+  recordTransfer(busNo, speedHz, stop, result);
+  return result;
+}
+
 #if WIRESTREAM_BACKEND_ID == 3
 inline Status probeRpAddress(uint16_t address, bool tenBit,
-                             uint32_t loops) {
+                             uint32_t loops, uint8_t busNo,
+                             uint32_t speedHz) {
   Status st = startRpAddress(address, tenBit);
   if (st != Status::Ok) return st;
   uint8_t discard = 0;
   st = recvByte(discard, false, loops, true);
-  return finish(st, loops, Stop::Yes);
+  return finish(st, loops, Stop::Yes, busNo, speedHz);
 }
 #endif
 
@@ -1914,6 +1982,7 @@ struct Bus {
   // Initialize the bus. Recovers a stuck bus first if SDA/SCL are held low.
   // pullup=true enables the internal pull-ups (external ones are preferred).
   static Status begin(bool pullup = false) {
+    if (detail::transferHeld(BusNo)) return Status::InvalidArg;
     select();
 #if WIRESTREAM_BACKEND_ID == 4
     const int16_t sda =
@@ -2017,6 +2086,7 @@ public:
     detail::activeI2c()->enable = 0;
     detail::transactionActive() = false;
 #endif
+    detail::clearTransfer(BusNo);
   }
 
   // Manual bus recovery, then re-initialize at this bus speed.
@@ -2029,7 +2099,9 @@ public:
         BusTraits::sclPin < 0 ? detail::espDefaultSclPin() : BusTraits::sclPin;
     Status st = detail::ensureEspBus(BusNo, sda, scl, pullup);
     if (st != Status::Ok) return st;
-    return detail::espRecoverBus(BusNo, sda, scl);
+    st = detail::espRecoverBus(BusNo, sda, scl);
+    if (st == Status::Ok) detail::clearTransfer(BusNo);
+    return st;
 #elif WIRESTREAM_BACKEND_ID == 5
     Status st = detail::raEnsureBus(BusNo, BusTraits::sdaPin,
                                     BusTraits::sclPin, speed.twbr, pullup);
@@ -2042,10 +2114,13 @@ public:
     const Status initStatus =
         detail::raEnsureBus(BusNo, BusTraits::sdaPin, BusTraits::sclPin,
                             speed.twbr, pullup);
-    return initStatus == Status::Ok ? st : initStatus;
+    if (initStatus != Status::Ok) return initStatus;
+    if (st == Status::Ok) detail::clearTransfer(BusNo);
+    return st;
 #else
     Status st = detail::recoverBus();
     init(pullup);
+    if (st == Status::Ok) detail::clearTransfer(BusNo);
     return st;
 #endif
   }
@@ -2055,9 +2130,11 @@ public:
     select();
 #if WIRESTREAM_BACKEND_ID == 4
     i2c_master_dev_handle_t handle = 0;
-    Status st = detail::ensureEspRawDevice<BusNo, BusTraits::sdaPin,
-                                            BusTraits::sclPin, SclHz,
-                                            TimeoutUs>(handle);
+    Status st = detail::checkTransferSpeed(BusNo, speed.actualHz);
+    if (st != Status::Ok) return st;
+    st = detail::ensureEspRawDevice<BusNo, BusTraits::sdaPin,
+                                    BusTraits::sclPin, SclHz, TimeoutUs>(
+        handle);
     if (st != Status::Ok) return st;
     const uint8_t addressByte = 0;
     i2c_operation_job_t operations[4] = {};
@@ -2065,12 +2142,15 @@ public:
     detail::espSetWrite(operations[1], &addressByte, 1);
     detail::espSetWrite(operations[2], &cmd, 1);
     detail::espSetOperation(operations[3], I2C_MASTER_CMD_STOP);
-    return detail::espExecute(BusNo, handle, operations, 4, TimeoutUs);
+    return detail::espExecute(BusNo, handle, operations, 4, TimeoutUs,
+                              speed.actualHz, Stop::Yes);
 #else
-    detail::applySpeed(twbr, prescalerBits, speed.actualHz);
-    Status st = detail::startAddress(0x00, loops);
+    Status st = detail::applySpeedChecked(BusNo, twbr, prescalerBits,
+                                          speed.actualHz);
+    if (st != Status::Ok) return st;
+    st = detail::startAddress(0x00, loops);
     if (st == Status::Ok) st = detail::sendByte(cmd, loops, true);
-    return detail::finish(st, loops, Stop::Yes);
+    return detail::finish(st, loops, Stop::Yes, BusNo, speed.actualHz);
 #endif
   }
 };
@@ -2094,12 +2174,13 @@ struct Device {
   static constexpr uint8_t prescalerBits = speed.prescalerBits;
 
 private:
-  static void applySpeed() {
+  static Status applySpeed() {
     BusType::select();
 #if WIRESTREAM_BACKEND_ID == 4
-    // The ESP-IDF device handle carries the selected SCL speed.
+    return detail::checkTransferSpeed(BusType::busNo, speed.actualHz);
 #else
-    detail::applySpeed(twbr, prescalerBits, speed.actualHz);
+    return detail::applySpeedChecked(BusType::busNo, twbr, prescalerBits,
+                                     speed.actualHz);
 #endif
   }
 
@@ -2139,7 +2220,7 @@ private:
     if (stop == Stop::Yes)
       detail::espSetOperation(operations[count++], I2C_MASTER_CMD_STOP);
     return detail::espExecute(BusType::busNo, espHandle(), operations, count,
-                              BusType::timeoutUs);
+                              BusType::timeoutUs, speed.actualHz, stop);
   }
 
   static Status espRead(const uint8_t *prefix, uint8_t prefixLength,
@@ -2159,7 +2240,7 @@ private:
                        I2C_NACK_VAL);
     detail::espSetOperation(operations[count++], I2C_MASTER_CMD_STOP);
     return detail::espExecute(BusType::busNo, espHandle(), operations, count,
-                              BusType::timeoutUs);
+                              BusType::timeoutUs, speed.actualHz, Stop::Yes);
   }
 #endif
 
@@ -2178,12 +2259,13 @@ public:
     const uint8_t prefixLength = makeReg(reg, prefix);
     return espWrite(prefix, prefixLength, &val, 1, stop);
 #else
-    applySpeed();
-    Status st = detail::startWriteAddr<Addr>(loops);
+    Status st = applySpeed();
+    if (st != Status::Ok) return st;
+    st = detail::startWriteAddr<Addr>(loops);
     if (st == Status::Ok) st = sendReg(reg);
     if (st == Status::Ok)
       st = detail::sendByte(val, loops, stop == Stop::Yes);
-    return detail::finish(st, loops, stop);
+    return detail::finish(st, loops, stop, BusType::busNo, speed.actualHz);
 #endif
   }
 
@@ -2193,19 +2275,23 @@ public:
     const uint8_t prefixLength = makeReg(reg, prefix);
     return espRead(prefix, prefixLength, &out, 1);
 #elif WIRESTREAM_BACKEND_ID == 5
-    applySpeed();
-    Status st = detail::startWriteAddr<Addr>(loops);
+    Status st = applySpeed();
+    if (st != Status::Ok) return st;
+    st = detail::startWriteAddr<Addr>(loops);
     if (st == Status::Ok) st = sendReg(reg);
     if (st == Status::Ok) st = detail::repeatedReadAddr<Addr>(loops);
     if (st == Status::Ok) st = detail::raReadBytes(&out, 1, loops);
-    return detail::finish(st, loops, Stop::Yes);
+    return detail::finish(st, loops, Stop::Yes, BusType::busNo,
+                          speed.actualHz);
 #else
-    applySpeed();
-    Status st = detail::startWriteAddr<Addr>(loops);
+    Status st = applySpeed();
+    if (st != Status::Ok) return st;
+    st = detail::startWriteAddr<Addr>(loops);
     if (st == Status::Ok) st = sendReg(reg);
     if (st == Status::Ok) st = detail::repeatedReadAddr<Addr>(loops);
     if (st == Status::Ok) st = detail::recvByte(out, false, loops, true);
-    return detail::finish(st, loops, Stop::Yes);
+    return detail::finish(st, loops, Stop::Yes, BusType::busNo,
+                          speed.actualHz);
 #endif
   }
 
@@ -2241,14 +2327,15 @@ public:
     const uint8_t prefixLength = makeReg(reg, prefix);
     return espWrite(prefix, prefixLength, buf, len, stop);
 #else
-    applySpeed();
-    Status st = detail::startWriteAddr<Addr>(loops);
+    Status st = applySpeed();
+    if (st != Status::Ok) return st;
+    st = detail::startWriteAddr<Addr>(loops);
     if (st == Status::Ok) st = sendReg(reg);
     for (uint16_t i = 0; st == Status::Ok && i < len; ++i) {
       st = detail::sendByte(buf[i], loops,
                             stop == Stop::Yes && i + 1 == len);
     }
-    return detail::finish(st, loops, stop);
+    return detail::finish(st, loops, stop, BusType::busNo, speed.actualHz);
 #endif
   }
 
@@ -2259,20 +2346,24 @@ public:
   static Status writeGen(uint16_t reg, uint16_t len, Gen gen,
                          Stop stop = Stop::Yes) {
     if (len == 0) return Status::InvalidArg;
+    if (detail::checkTransferSpeed(BusType::busNo, speed.actualHz) !=
+        Status::Ok)
+      return Status::InvalidArg;
 #if WIRESTREAM_BACKEND_ID == 4
     if (len > 256) return Status::InvalidArg;
     uint8_t generated[256];
     for (uint16_t i = 0; i < len; ++i) generated[i] = (uint8_t)gen(i);
     return write(reg, generated, len, stop);
 #else
-    applySpeed();
-    Status st = detail::startWriteAddr<Addr>(loops);
+    Status st = applySpeed();
+    if (st != Status::Ok) return st;
+    st = detail::startWriteAddr<Addr>(loops);
     if (st == Status::Ok) st = sendReg(reg);
     for (uint16_t i = 0; st == Status::Ok && i < len; ++i) {
       st = detail::sendByte((uint8_t)gen(i), loops,
                             stop == Stop::Yes && i + 1 == len);
     }
-    return detail::finish(st, loops, stop);
+    return detail::finish(st, loops, stop, BusType::busNo, speed.actualHz);
 #endif
   }
 
@@ -2283,14 +2374,15 @@ public:
 #if WIRESTREAM_BACKEND_ID == 4
     return write(reg, buf, len, stop);
 #else
-    applySpeed();
-    Status st = detail::startWriteAddr<Addr>(loops);
+    Status st = applySpeed();
+    if (st != Status::Ok) return st;
+    st = detail::startWriteAddr<Addr>(loops);
     if (st == Status::Ok) st = sendReg(reg);
     for (uint16_t i = 0; st == Status::Ok && i < len; ++i) {
       st = detail::sendByte(detail::readProgmemByte(buf + i), loops,
                             stop == Stop::Yes && i + 1 == len);
     }
-    return detail::finish(st, loops, stop);
+    return detail::finish(st, loops, stop, BusType::busNo, speed.actualHz);
 #endif
   }
 #endif
@@ -2302,21 +2394,25 @@ public:
     const uint8_t prefixLength = makeReg(reg, prefix);
     return espRead(prefix, prefixLength, buf, len);
 #elif WIRESTREAM_BACKEND_ID == 5
-    applySpeed();
-    Status st = detail::startWriteAddr<Addr>(loops);
+    Status st = applySpeed();
+    if (st != Status::Ok) return st;
+    st = detail::startWriteAddr<Addr>(loops);
     if (st == Status::Ok) st = sendReg(reg);
     if (st == Status::Ok) st = detail::repeatedReadAddr<Addr>(loops);
     if (st == Status::Ok) st = detail::raReadBytes(buf, len, loops);
-    return detail::finish(st, loops, Stop::Yes);
+    return detail::finish(st, loops, Stop::Yes, BusType::busNo,
+                          speed.actualHz);
 #else
-    applySpeed();
-    Status st = detail::startWriteAddr<Addr>(loops);
+    Status st = applySpeed();
+    if (st != Status::Ok) return st;
+    st = detail::startWriteAddr<Addr>(loops);
     if (st == Status::Ok) st = sendReg(reg);
     if (st == Status::Ok) st = detail::repeatedReadAddr<Addr>(loops);
     for (uint16_t i = 0; st == Status::Ok && i < len; ++i) {
       st = detail::recvByte(buf[i], i + 1 < len, loops, i + 1 == len);
     }
-    return detail::finish(st, loops, Stop::Yes);
+    return detail::finish(st, loops, Stop::Yes, BusType::busNo,
+                          speed.actualHz);
 #endif
   }
 
@@ -2326,13 +2422,14 @@ public:
 #if WIRESTREAM_BACKEND_ID == 4
     return espWrite(0, 0, buf, len, stop);
 #else
-    applySpeed();
-    Status st = detail::startWriteAddr<Addr>(loops);
+    Status st = applySpeed();
+    if (st != Status::Ok) return st;
+    st = detail::startWriteAddr<Addr>(loops);
     for (uint16_t i = 0; st == Status::Ok && i < len; ++i) {
       st = detail::sendByte(buf[i], loops,
                             stop == Stop::Yes && i + 1 == len);
     }
-    return detail::finish(st, loops, stop);
+    return detail::finish(st, loops, stop, BusType::busNo, speed.actualHz);
 #endif
   }
 
@@ -2341,17 +2438,21 @@ public:
 #if WIRESTREAM_BACKEND_ID == 4
     return espRead(0, 0, buf, len);
 #elif WIRESTREAM_BACKEND_ID == 5
-    applySpeed();
-    Status st = detail::startReadAddr<Addr>(loops);
+    Status st = applySpeed();
+    if (st != Status::Ok) return st;
+    st = detail::startReadAddr<Addr>(loops);
     if (st == Status::Ok) st = detail::raReadBytes(buf, len, loops);
-    return detail::finish(st, loops, Stop::Yes);
+    return detail::finish(st, loops, Stop::Yes, BusType::busNo,
+                          speed.actualHz);
 #else
-    applySpeed();
-    Status st = detail::startReadAddr<Addr>(loops);
+    Status st = applySpeed();
+    if (st != Status::Ok) return st;
+    st = detail::startReadAddr<Addr>(loops);
     for (uint16_t i = 0; st == Status::Ok && i < len; ++i) {
       st = detail::recvByte(buf[i], i + 1 < len, loops, i + 1 == len);
     }
-    return detail::finish(st, loops, Stop::Yes);
+    return detail::finish(st, loops, Stop::Yes, BusType::busNo,
+                          speed.actualHz);
 #endif
   }
 
@@ -2364,15 +2465,19 @@ public:
     detail::espSetOperation(operations[0], I2C_MASTER_CMD_START);
     detail::espSetOperation(operations[1], I2C_MASTER_CMD_STOP);
     return detail::espExecute(BusType::busNo, espHandle(), operations, 2,
-                              BusType::timeoutUs);
+                              BusType::timeoutUs, speed.actualHz,
+                              Stop::Yes);
 #else
-    applySpeed();
+    Status speedStatus = applySpeed();
+    if (speedStatus != Status::Ok) return speedStatus;
 #if WIRESTREAM_BACKEND_ID == 3
     // The RP controller has no address-only command; discard one read byte.
-    return detail::probeRpAddress(Addr::value, Addr::tenBit, loops);
+    return detail::probeRpAddress(Addr::value, Addr::tenBit, loops,
+                                  BusType::busNo, speed.actualHz);
 #else
     Status st = detail::startWriteAddr<Addr>(loops);
-    return detail::finish(st, loops, Stop::Yes);
+    return detail::finish(st, loops, Stop::Yes, BusType::busNo,
+                          speed.actualHz);
 #endif
 #endif
   }
@@ -2403,10 +2508,13 @@ namespace runtime {
 template <typename BusType = Bus<> >
 inline Status probe(uint64_t addr7) {
   if (addr7 > 0x7F) return Status::InvalidArg;
+  Status st =
+      detail::checkTransferSpeed(BusType::busNo, BusType::speed.actualHz);
+  if (st != Status::Ok) return st;
   BusType::select();
 #if WIRESTREAM_BACKEND_ID == 4
   i2c_master_dev_handle_t handle = 0;
-  Status st = detail::ensureEspRawDevice<
+  st = detail::ensureEspRawDevice<
       BusType::busNo, BusType::sdaPin, BusType::sclPin, BusType::sclHz,
       BusType::timeoutUs>(handle);
   if (st != Status::Ok) return st;
@@ -2416,15 +2524,20 @@ inline Status probe(uint64_t addr7) {
   detail::espSetWrite(operations[1], &addressByte, 1);
   detail::espSetOperation(operations[2], I2C_MASTER_CMD_STOP);
   return detail::espExecute(BusType::busNo, handle, operations, 3,
-                            BusType::timeoutUs);
+                            BusType::timeoutUs, BusType::speed.actualHz,
+                            Stop::Yes);
 #else
-  detail::applySpeed(BusType::twbr, BusType::prescalerBits,
-                     BusType::speed.actualHz);
+  st = detail::applySpeedChecked(BusType::busNo, BusType::twbr,
+                                 BusType::prescalerBits,
+                                 BusType::speed.actualHz);
+  if (st != Status::Ok) return st;
 #if WIRESTREAM_BACKEND_ID == 3
-  return detail::probeRpAddress(addr7, false, BusType::loops);
+  return detail::probeRpAddress(addr7, false, BusType::loops,
+                                BusType::busNo, BusType::speed.actualHz);
 #else
-  Status st = detail::startAddress((uint8_t)(addr7 << 1), BusType::loops);
-  return detail::finish(st, BusType::loops, Stop::Yes);
+  st = detail::startAddress((uint8_t)(addr7 << 1), BusType::loops);
+  return detail::finish(st, BusType::loops, Stop::Yes, BusType::busNo,
+                        BusType::speed.actualHz);
 #endif
 #endif
 }
@@ -2432,10 +2545,13 @@ inline Status probe(uint64_t addr7) {
 template <typename BusType = Bus<> >
 inline Status writeReg(uint64_t addr7, uint8_t reg, uint8_t val) {
   if (addr7 > 0x7F) return Status::InvalidArg;
+  Status st =
+      detail::checkTransferSpeed(BusType::busNo, BusType::speed.actualHz);
+  if (st != Status::Ok) return st;
   BusType::select();
 #if WIRESTREAM_BACKEND_ID == 4
   i2c_master_dev_handle_t handle = 0;
-  Status st = detail::ensureEspRawDevice<
+  st = detail::ensureEspRawDevice<
       BusType::busNo, BusType::sdaPin, BusType::sclPin, BusType::sclHz,
       BusType::timeoutUs>(handle);
   if (st != Status::Ok) return st;
@@ -2447,24 +2563,31 @@ inline Status writeReg(uint64_t addr7, uint8_t reg, uint8_t val) {
   detail::espSetWrite(operations[3], &val, 1);
   detail::espSetOperation(operations[4], I2C_MASTER_CMD_STOP);
   return detail::espExecute(BusType::busNo, handle, operations, 5,
-                            BusType::timeoutUs);
+                            BusType::timeoutUs, BusType::speed.actualHz,
+                            Stop::Yes);
 #else
-  detail::applySpeed(BusType::twbr, BusType::prescalerBits,
-                     BusType::speed.actualHz);
-  Status st = detail::startAddress((uint8_t)(addr7 << 1), BusType::loops);
+  st = detail::applySpeedChecked(BusType::busNo, BusType::twbr,
+                                BusType::prescalerBits,
+                                BusType::speed.actualHz);
+  if (st != Status::Ok) return st;
+  st = detail::startAddress((uint8_t)(addr7 << 1), BusType::loops);
   if (st == Status::Ok) st = detail::sendByte(reg, BusType::loops);
   if (st == Status::Ok) st = detail::sendByte(val, BusType::loops, true);
-  return detail::finish(st, BusType::loops, Stop::Yes);
+  return detail::finish(st, BusType::loops, Stop::Yes, BusType::busNo,
+                        BusType::speed.actualHz);
 #endif
 }
 
 template <typename BusType = Bus<> >
 inline Status readReg(uint64_t addr7, uint8_t reg, uint8_t &out) {
   if (addr7 > 0x7F) return Status::InvalidArg;
+  Status st =
+      detail::checkTransferSpeed(BusType::busNo, BusType::speed.actualHz);
+  if (st != Status::Ok) return st;
   BusType::select();
 #if WIRESTREAM_BACKEND_ID == 4
   i2c_master_dev_handle_t handle = 0;
-  Status st = detail::ensureEspRawDevice<
+  st = detail::ensureEspRawDevice<
       BusType::busNo, BusType::sdaPin, BusType::sclPin, BusType::sclHz,
       BusType::timeoutUs>(handle);
   if (st != Status::Ok) return st;
@@ -2479,18 +2602,22 @@ inline Status readReg(uint64_t addr7, uint8_t reg, uint8_t &out) {
   detail::espSetRead(operations[5], &out, 1, I2C_NACK_VAL);
   detail::espSetOperation(operations[6], I2C_MASTER_CMD_STOP);
   return detail::espExecute(BusType::busNo, handle, operations, 7,
-                            BusType::timeoutUs);
+                            BusType::timeoutUs, BusType::speed.actualHz,
+                            Stop::Yes);
 #else
-  detail::applySpeed(BusType::twbr, BusType::prescalerBits,
-                     BusType::speed.actualHz);
-  Status st = detail::startAddress((uint8_t)(addr7 << 1), BusType::loops);
+  st = detail::applySpeedChecked(BusType::busNo, BusType::twbr,
+                                BusType::prescalerBits,
+                                BusType::speed.actualHz);
+  if (st != Status::Ok) return st;
+  st = detail::startAddress((uint8_t)(addr7 << 1), BusType::loops);
   if (st == Status::Ok) st = detail::sendByte(reg, BusType::loops);
   if (st == Status::Ok)
     st = detail::startRepeatedAddress((uint8_t)((addr7 << 1) | 1),
                                       BusType::loops);
   if (st == Status::Ok)
     st = detail::recvByte(out, false, BusType::loops, true);
-  return detail::finish(st, BusType::loops, Stop::Yes);
+  return detail::finish(st, BusType::loops, Stop::Yes, BusType::busNo,
+                        BusType::speed.actualHz);
 #endif
 }
 
@@ -2501,10 +2628,13 @@ inline Status writeRaw(uint64_t addr7, const uint8_t *buf, uint16_t len,
   if (addr7 > 0x7F || (len != 0 && !buf) ||
       !detail::speedConfig(sclHz).valid)
     return Status::InvalidArg;
+  const SpeedConfig speed = detail::speedConfig(sclHz);
+  Status st = detail::checkTransferSpeed(BusType::busNo, speed.actualHz);
+  if (st != Status::Ok) return st;
   BusType::select();
 #if WIRESTREAM_BACKEND_ID == 4
   i2c_master_dev_handle_t handle = 0;
-  Status st = detail::ensureEspRuntimeRawDevice<BusType>(sclHz, handle);
+  st = detail::ensureEspRuntimeRawDevice<BusType>(sclHz, handle);
   if (st != Status::Ok) return st;
   const uint8_t addressByte = (uint8_t)(addr7 << 1);
   i2c_operation_job_t operations[4] = {};
@@ -2515,16 +2645,18 @@ inline Status writeRaw(uint64_t addr7, const uint8_t *buf, uint16_t len,
   if (stop == Stop::Yes)
     detail::espSetOperation(operations[count++], I2C_MASTER_CMD_STOP);
   return detail::espExecute(BusType::busNo, handle, operations, count,
-                            BusType::timeoutUs);
+                            BusType::timeoutUs, speed.actualHz, stop);
 #else
-  const SpeedConfig speed = detail::speedConfig(sclHz);
-  detail::applySpeed(speed.twbr, speed.prescalerBits, speed.actualHz);
-  Status st = detail::startAddress((uint8_t)(addr7 << 1), BusType::loops);
+  st = detail::applySpeedChecked(BusType::busNo, speed.twbr,
+                                 speed.prescalerBits, speed.actualHz);
+  if (st != Status::Ok) return st;
+  st = detail::startAddress((uint8_t)(addr7 << 1), BusType::loops);
   for (uint16_t i = 0; st == Status::Ok && i < len; ++i) {
     st = detail::sendByte(buf[i], BusType::loops,
                           stop == Stop::Yes && i + 1 == len);
   }
-  return detail::finish(st, BusType::loops, stop);
+  return detail::finish(st, BusType::loops, stop, BusType::busNo,
+                        speed.actualHz);
 #endif
 }
 
@@ -2536,10 +2668,13 @@ inline Status readRaw(uint64_t addr7, uint8_t *buf, uint16_t len,
       !detail::speedConfig(sclHz).valid)
     return Status::InvalidArg;
   if (len == 0) return Status::Ok;
+  const SpeedConfig speed = detail::speedConfig(sclHz);
+  Status st = detail::checkTransferSpeed(BusType::busNo, speed.actualHz);
+  if (st != Status::Ok) return st;
   BusType::select();
 #if WIRESTREAM_BACKEND_ID == 4
   i2c_master_dev_handle_t handle = 0;
-  Status st = detail::ensureEspRuntimeRawDevice<BusType>(sclHz, handle);
+  st = detail::ensureEspRuntimeRawDevice<BusType>(sclHz, handle);
   if (st != Status::Ok) return st;
   const uint8_t addressByte = (uint8_t)((addr7 << 1) | 1);
   i2c_operation_job_t operations[5] = {};
@@ -2552,12 +2687,12 @@ inline Status readRaw(uint64_t addr7, uint8_t *buf, uint16_t len,
   if (stop == Stop::Yes)
     detail::espSetOperation(operations[count++], I2C_MASTER_CMD_STOP);
   return detail::espExecute(BusType::busNo, handle, operations, count,
-                            BusType::timeoutUs);
+                            BusType::timeoutUs, speed.actualHz, stop);
 #else
-  const SpeedConfig speed = detail::speedConfig(sclHz);
-  detail::applySpeed(speed.twbr, speed.prescalerBits, speed.actualHz);
-  Status st = detail::startAddress((uint8_t)((addr7 << 1) | 1),
-                                   BusType::loops);
+  st = detail::applySpeedChecked(BusType::busNo, speed.twbr,
+                                 speed.prescalerBits, speed.actualHz);
+  if (st != Status::Ok) return st;
+  st = detail::startAddress((uint8_t)((addr7 << 1) | 1), BusType::loops);
 #if WIRESTREAM_BACKEND_ID == 5
   if (st == Status::Ok)
     st = detail::raReadBytes(buf, len, BusType::loops, stop == Stop::Yes);
@@ -2567,7 +2702,8 @@ inline Status readRaw(uint64_t addr7, uint8_t *buf, uint16_t len,
                           stop == Stop::Yes && i + 1 == len);
   }
 #endif
-  return detail::finish(st, BusType::loops, stop);
+  return detail::finish(st, BusType::loops, stop, BusType::busNo,
+                        speed.actualHz);
 #endif
 }
 

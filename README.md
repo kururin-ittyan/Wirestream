@@ -11,15 +11,16 @@ Arduino 向け、I2C マスター専用の超軽量・低メモリ・高速ラ�
 - 戻り値はステータス列挙（AddrNack / DataNack / Timeout / BusStuck 等）
 - デバイスごとに SCL 速度を切り替え可能（traits の `sclHz`）
 
-
 公開 API のシグネチャとバックエンド別制約は
 [docs/API.md](docs/API.md) を参照してください。
+よくある質問とトラブルシューティングは
+[docs/FAQ.md](docs/FAQ.md) を参照してください。
 Wire と Wirestream のコンパイルサイズ比較は
 [docs/BENCHMARK.md](docs/BENCHMARK.md) を参照してください。
 
 ## 状態
 
-v1.4.0 です。対応バックエンドと検証対象は次のとおりです。
+v1.5.0 です。対応バックエンドと検証対象は次のとおりです。
 
 | バックエンド | 対応ボード | 方式 | SCL 上限 / FMP | ホストテスト / CI コンパイル対象 |
 | --- | --- | --- | --- | --- |

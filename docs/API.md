@@ -324,7 +324,7 @@ API は `begin`、`setClock`、`beginTransmission`、`write`、`endTransmission(
 
 指定速度がバックエンドで実現不能な場合やバス番号が範囲外の場合は
 コンパイルエラーです。バックエンドにないボードはヘッダーインクルード時に
-エラーになります。動作確認状況は [README](../README.md) を参照してください。
+エラーになります。速度計算の詳細と動作確認状況は
 
 Fast-mode Plus の 1 MHz は megaAVR、RP2040/RP2350、ESP32 で選択できます。
 上記の速度は要求上限であり、クロック分周によって実際の SCL は低くなる場合が

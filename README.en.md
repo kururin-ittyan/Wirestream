@@ -16,15 +16,16 @@ built into Servostream.
   `Timeout`, and `BusStuck`).
 - SCL speed can be changed per device using the `sclHz` trait.
 
-
 For public API signatures and backend-specific limitations, see the
 [API reference](docs/API.md).
+For common questions and troubleshooting (Japanese), see the
+[FAQ](docs/FAQ.md).
 For a compiled-size comparison of Wire and Wirestream, see the
 [benchmark results](docs/BENCHMARK.md).
 
 ## Status
 
-This is v1.4.0.
+This is v1.5.0.
 
 | Backend | Supported boards | Driver / core | SCL limit / FMP | Host test / CI compile target |
 | --- | --- | --- | --- | --- |

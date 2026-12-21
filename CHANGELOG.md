@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0 (2026-12-21)
+
+- FAQ / troubleshooting guide.
+
 ## 1.4.0 (2026-12-21)
 
 - 開発中。

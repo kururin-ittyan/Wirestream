@@ -41,6 +41,9 @@ jobs:
           - fqbn: esp32:esp32:m5stack_core
             core: esp32:esp32
             additional_url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          - fqbn: esp32:esp32:XIAO_ESP32S3
+            core: esp32:esp32
+            additional_url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
           - fqbn: arduino:renesas_uno:minima
             core: arduino:renesas_uno
             additional_url: ""

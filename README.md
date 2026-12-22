@@ -15,19 +15,17 @@ Arduino 向け、I2C マスター専用の超軽量・低メモリ・高速ラ�
 [docs/API.md](docs/API.md) を参照してください。
 よくある質問とトラブルシューティングは
 [docs/FAQ.md](docs/FAQ.md) を参照してください。
-Wire と Wirestream のコンパイルサイズ比較は
-[docs/BENCHMARK.md](docs/BENCHMARK.md) を参照してください。
 
 ## 状態
 
-v1.8.0 です。対応バックエンドと検証対象は次のとおりです。
+v1.9.0 です。対応バックエンドと検証対象は次のとおりです。
 
 | バックエンド | 対応ボード | 方式 | SCL 上限 / FMP | ホストテスト / CI コンパイル対象 |
 | --- | --- | --- | --- | --- |
 | Classic AVR TWI | ATmega328P / 168P / 328PB / 2560 / 32U4 | TWI レジスタ直接操作 | 400 kHz。TWBR制約により1 MHz非対応 | ホストモック / Uno・Nano・Mega・Leonardo |
 | megaAVR TWI0 | ATmega4809 / Arduino Nano Every | TWI0 レジスタ直接操作 | 1 MHz。FMPENを設定 | ホストモック / Nano Every |
 | RP2040/RP2350 I2C | Raspberry Pi Pico / Pico 2 | I2C レジスタ直接操作（arduino-pico） | 1 MHz。FSカウンタで生成 | ホストモック / Pico・Pico 2 |
-| ESP32 I2C | ESP32 / ESP32-S3 / ESP32-C3 | ESP-IDF I2C master driver | 1 MHz。IDFドライバに指定 | ホストモック / ESP32・M5Stack Core |
+| ESP32 I2C | ESP32 / ESP32-S3 / ESP32-C3 | ESP-IDF I2C master driver | 1 MHz。IDFドライバに指定 | ホストモック / ESP32・M5Stack Core・XIAO ESP32-S3 |
 | Renesas RA IIC | RA4M1 / Arduino UNO R4 Minima / WiFi | FSP 初期化 + レジスタ直接ポーリング | 400 kHz。RA4M1コアでFMP無効 | ホストモック / UNO R4 Minima・WiFi |
 
 1 MHz は megaAVR、RP2040/RP2350、ESP32 で選択できます。SCL の分周値は

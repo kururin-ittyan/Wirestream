@@ -20,19 +20,17 @@ For public API signatures and backend-specific limitations, see the
 [API reference](docs/API.md).
 For common questions and troubleshooting (Japanese), see the
 [FAQ](docs/FAQ.md).
-For a compiled-size comparison of Wire and Wirestream, see the
-[benchmark results](docs/BENCHMARK.md).
 
 ## Status
 
-This is v1.8.0.
+This is v1.9.0.
 
 | Backend | Supported boards | Driver / core | SCL limit / FMP | Host test / CI compile target |
 | --- | --- | --- | --- | --- |
 | Classic AVR TWI | ATmega328P / 168P / 328PB / 2560 / 32U4 | Direct TWI register access | 400 kHz; TWBR constraints prevent 1 MHz | Host mock / Uno, Nano, Mega, Leonardo |
 | megaAVR TWI0 | ATmega4809 / Arduino Nano Every | Direct TWI0 register access | 1 MHz; enables FMPEN | Host mock / Nano Every |
 | RP2040/RP2350 I2C | Raspberry Pi Pico / Pico 2 | Direct I2C register access; arduino-pico | 1 MHz using FS timing counters | Host mock / Pico, Pico 2 |
-| ESP32 I2C | ESP32 / ESP32-S3 / ESP32-C3 | ESP-IDF I2C master driver; Arduino-ESP32 | 1 MHz passed to the IDF driver | Host mock / ESP32, M5Stack Core |
+| ESP32 I2C | ESP32 / ESP32-S3 / ESP32-C3 | ESP-IDF I2C master driver; Arduino-ESP32 | 1 MHz passed to the IDF driver | Host mock / ESP32, M5Stack Core, XIAO ESP32-S3 |
 | Renesas RA IIC | RA4M1 / Arduino UNO R4 Minima / WiFi | FSP IIC master driver and direct register polling; `arduino:renesas_uno` | 400 kHz; RA4M1 core disables FMP | Host mock / UNO R4 Minima, WiFi |
 
 Fast-mode Plus at 1 MHz is selectable on megaAVR, RP2040/RP2350, and ESP32.

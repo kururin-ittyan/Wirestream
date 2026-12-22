@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.0 (2026-12-22)
+
+- XIAO ESP32-S3 (Sense) support: CI compile job, docs (default SDA=D4/GPIO5, SCL=D5/GPIO6).
+
 ## 1.8.0 (2026-12-21)
 
 - Sanitizer host tests in CI.

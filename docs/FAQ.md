@@ -120,3 +120,9 @@ using Pwm =
 Arduino コア上でのコンパイル検証はありますが、それらは実機での動作確認では
 ありません。実際の SCL 波形・速度、Repeated START、10bit アドレス転送、エラー復帰後
 のバス再利用性などは、対象ボードと接続デバイスで別途確認してください。
+
+## XIAO ESP32-S3 (Sense) で使う場合
+
+デフォルトの SDA/SCL は variant の定義どおり D4 (GPIO5) / D5 (GPIO6) です。
+カメラ (OV2640) と PDM マイクのピンとは競合しません。別のピンを使う場合は
+Bus traits の `sdaPin` / `sclPin` で指定してください。

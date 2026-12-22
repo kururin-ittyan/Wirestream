@@ -1,6 +1,6 @@
 // Wirestream - ultra-lightweight I2C master library for Arduino (Wire alternative).
 //
-// Design constraints (see docs/API.md):
+// Design constraints (see docs/Wirestream_Spec.md):
 //   master only / header only / C++11 / no STL / no library-owned heap data.
 //   Addresses, SCL speed and timeouts are compile-time constants.
 //
@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 #define WIRESTREAM_VERSION_MAJOR 1
-#define WIRESTREAM_VERSION_MINOR 8
+#define WIRESTREAM_VERSION_MINOR 9
 #define WIRESTREAM_VERSION_PATCH 0
 
 // ---------------------------------------------------------------------------

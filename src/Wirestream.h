@@ -11,7 +11,7 @@
 
 #define WIRESTREAM_VERSION_MAJOR 1
 #define WIRESTREAM_VERSION_MINOR 9
-#define WIRESTREAM_VERSION_PATCH 0
+#define WIRESTREAM_VERSION_PATCH 1
 
 // ---------------------------------------------------------------------------
 // Backend selection
@@ -632,7 +632,7 @@ inline void espSetWrite(i2c_operation_job_t &op, const uint8_t *data,
                         size_t size) {
   op.command = I2C_MASTER_CMD_WRITE;
   op.write.ack_check = true;
-  op.write.data = data;
+  op.write.data = const_cast<uint8_t *>(data);
   op.write.total_bytes = size;
 }
 

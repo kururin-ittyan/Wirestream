@@ -126,3 +126,10 @@ Arduino コア上でのコンパイル検証はありますが、それらは実
 デフォルトの SDA/SCL は variant の定義どおり D4 (GPIO5) / D5 (GPIO6) です。
 カメラ (OV2640) と PDM マイクのピンとは競合しません。別のピンを使う場合は
 Bus traits の `sdaPin` / `sclPin` で指定してください。
+
+## ESP32 core のバージョンはどれが使えますか？
+
+3.3.13 と 4.0.0 の両方で使える想定です。1.9.0 では、core 4.0.0 で
+`const uint8_t *` になった `i2c_operation_job_t` の `write.data` への代入が、
+`uint8_t *` のままの 3.3.13 で const 変換エラーになっていました
+（Issue #2）。1.9.1 で両方の型に通る形に修正しています。

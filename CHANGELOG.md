@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.1 (2026-12-26)
+
+- Fix ESP32 core 3.3.13 compile error (Issue #2): `espSetWrite` now casts
+  away const when assigning to `write.data`, whose type is `uint8_t *` on
+  core 3.3.13 and `const uint8_t *` on core 4.0.0. Both cores are supported.
+
 ## 1.9.0 (2026-12-22)
 
 - XIAO ESP32-S3 (Sense) support: CI compile job, docs (default SDA=D4/GPIO5, SCL=D5/GPIO6).

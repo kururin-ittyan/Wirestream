@@ -18,7 +18,7 @@ Arduino 向け、I2C マスター専用の超軽量・低メモリ・高速ラ�
 
 ## 状態
 
-v1.9.0 です。対応バックエンドと検証対象は次のとおりです。
+v1.9.1 です。対応バックエンドと検証対象は次のとおりです。
 
 | バックエンド | 対応ボード | 方式 | SCL 上限 / FMP | ホストテスト / CI コンパイル対象 |
 | --- | --- | --- | --- | --- |
@@ -42,7 +42,9 @@ Classic AVR はTWBR制約、RA4M1 はコア設定（`BSP_FEATURE_IIC_FAST_MODE_P
 実機で確認が必要です。ホストテストは通常実行に加えて AddressSanitizer と
 UndefinedBehaviorSanitizer を有効にした実行も CI で行います。
 
-ESP32 は `Wire` に依存せず、`driver/i2c_master.h` を使用します。7/10bit
+ESP32 core は 3.3.13 と 4.0.0 の両方で使える想定です（`write.data` の
+const 有無の違いを吸収しています）。ESP32 は `Wire` に依存せず、
+`driver/i2c_master.h` を使用します。7/10bit
 アドレス、最大1MHz、タイムアウト、traitsによるピン指定、ドライバの
 バスリセットによるリカバリに対応します。既定ピンはvariantの `SDA` / `SCL` で、
 `Bus` の第4テンプレート引数で変更できます。RP2040/RP2350 の既定ピンは

@@ -23,7 +23,7 @@ For common questions and troubleshooting (Japanese), see the
 
 ## Status
 
-This is v1.9.0.
+This is v1.9.1.
 
 | Backend | Supported boards | Driver / core | SCL limit / FMP | Host test / CI compile target |
 | --- | --- | --- | --- | --- |
@@ -49,7 +49,9 @@ need hardware validation. In addition to the regular host tests, CI runs the
 host suite with AddressSanitizer and UndefinedBehaviorSanitizer enabled.
 
 The RP2040/RP2350 direct-register I2C backend supports the Raspberry Pi Pico /
-Pico 2 (arduino-pico). The ESP32 / ESP32-S3 / ESP32-C3 backend uses the ESP-IDF
+Pico 2 (arduino-pico). ESP32 core 3.3.13 and 4.0.0 are both expected to work (the difference in
+const-ness of `write.data` between them is absorbed). The ESP32 /
+ESP32-S3 / ESP32-C3 backend uses the ESP-IDF
 I2C master driver and does not depend on `Wire`. It supports 7-bit and 10-bit
 addresses, SCL speeds up to 1 MHz, timeouts, pin selection through `Bus`
 traits, and recovery using the driver's bus reset. By default, ESP32 pins come

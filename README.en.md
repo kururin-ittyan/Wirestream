@@ -23,7 +23,7 @@ For common questions and troubleshooting (Japanese), see the
 
 ## Status
 
-This is v1.9.1.
+This is v1.9.2.
 
 | Backend | Supported boards | Driver / core | SCL limit / FMP | Host test / CI compile target |
 | --- | --- | --- | --- | --- |

@@ -20,6 +20,9 @@ typedef Device<Addr10<0x1A3> > TenBit;
 
 struct SlowTraits : DefaultTraits {
   static constexpr uint32_t sclHz = 100000;
+  // The 0x1234 register cases below need a 2-byte register address;
+  // with regBytes == 1 they are InvalidArg since 1.9.2 (Issue #4).
+  static constexpr uint8_t regBytes = 2;
 };
 typedef Device<Addr7<0x50>, SlowTraits> SlowDevice;
 
@@ -101,6 +104,12 @@ int main() {
     CHECK(s.events[s.eventCount - 1].value == 0xBB);
   }
   CHECK(SlowDevice::writeReg(0x1234, 0xCC) == Status::Ok);
+  // Issue #4: regBytes == 1 rejects reg > 0xFF before any transfer.
+  {
+    const uint8_t before = mockesp32::state().eventCount;
+    CHECK(Pca::writeReg(0x100, 0xCC) == Status::InvalidArg);
+    CHECK(mockesp32::state().eventCount == before);
+  }
 
   // 10-bit address mode is configured natively by ESP-IDF.
   CHECK(TenBit::writeReg(0x10, 0xC3) == Status::Ok);

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.9.2 (2026-12-28)
+
+- Fix register-address truncation (Issue #4): with `regBytes == 1`, passing
+  `reg > 0xFF` to `writeReg` / `readReg` / `writeReg16` / `readReg16` /
+  `write` / `writeGen` / `writeProgmem` / `read` (including via the stream
+  syntax) now returns `Status::InvalidArg` before any transfer instead of
+  silently truncating to the low byte and accessing the wrong register.
+  Use `regBytes = 2` traits for 16-bit register addresses.
+- Reject `BusTraits` pin selection on Classic AVR / megaAVR (Issue #5):
+  SDA/SCL pins there are fixed by the hardware TWI route, so specifying
+  `sdaPin` / `sclPin` other than `-1` is now a `static_assert` compile
+  error instead of being silently ignored.
+  **Compatibility impact:** existing AVR/megaAVR code that explicitly
+  specified fixed pins via `BusTraits` (which never had any effect) will
+  now fail to compile; remove the pin specification (leave `-1`).
+
 ## 1.9.1 (2026-12-26)
 
 - Fix ESP32 core 3.3.13 compile error (Issue #2): `espSetWrite` now casts

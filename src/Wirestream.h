@@ -11,7 +11,7 @@
 
 #define WIRESTREAM_VERSION_MAJOR 1
 #define WIRESTREAM_VERSION_MINOR 9
-#define WIRESTREAM_VERSION_PATCH 1
+#define WIRESTREAM_VERSION_PATCH 2
 
 // ---------------------------------------------------------------------------
 // Backend selection
@@ -1957,6 +1957,11 @@ struct Bus {
                 "Wirestream: Renesas SDA and SCL pins must differ");
 #else
   static_assert(BusNo == 0, "Wirestream: AVR has a single TWI bus");
+  // Classic AVR / megaAVR TWI pins are fixed by the hardware route; a
+  // BusTraits pin selection would be silently ignored, so reject it.
+  static_assert(BusTraits::sdaPin == -1 && BusTraits::sclPin == -1,
+                "Wirestream: AVR/megaAVR SDA/SCL pins are fixed and cannot "
+                "be specified via BusTraits (leave sdaPin/sclPin at -1)");
 #endif
   static_assert(detail::speedConfig(SclHz).valid,
                 "Wirestream: SCL speed not achievable on this F_CPU "
@@ -2244,6 +2249,14 @@ private:
   }
 #endif
 
+  // A 1-byte register address cannot represent reg > 0xFF; reject it
+  // instead of silently truncating to the low byte (wrong register).
+  // regBytes is a compile-time constant, so this folds away for
+  // 2-byte-register devices.
+  static bool regOutOfRange(uint16_t reg) {
+    return Traits::regBytes == 1 && reg > 0xFF;
+  }
+
   static Status sendReg(uint16_t reg) {
     if (Traits::regBytes == 2) {
       Status st = detail::sendByte((uint8_t)(reg >> 8), loops);
@@ -2254,6 +2267,7 @@ private:
 
 public:
   static Status writeReg(uint16_t reg, uint8_t val, Stop stop = Stop::Yes) {
+    if (regOutOfRange(reg)) return Status::InvalidArg;
 #if WIRESTREAM_BACKEND_ID == 4
     uint8_t prefix[2];
     const uint8_t prefixLength = makeReg(reg, prefix);
@@ -2270,6 +2284,7 @@ public:
   }
 
   static Status readReg(uint16_t reg, uint8_t &out) {
+    if (regOutOfRange(reg)) return Status::InvalidArg;
 #if WIRESTREAM_BACKEND_ID == 4
     uint8_t prefix[2];
     const uint8_t prefixLength = makeReg(reg, prefix);
@@ -2321,7 +2336,7 @@ public:
 
   static Status write(uint16_t reg, const uint8_t *buf, uint16_t len,
                       Stop stop = Stop::Yes) {
-    if (!buf || len == 0) return Status::InvalidArg;
+    if (regOutOfRange(reg) || !buf || len == 0) return Status::InvalidArg;
 #if WIRESTREAM_BACKEND_ID == 4
     uint8_t prefix[2];
     const uint8_t prefixLength = makeReg(reg, prefix);
@@ -2345,7 +2360,7 @@ public:
   template <typename Gen>
   static Status writeGen(uint16_t reg, uint16_t len, Gen gen,
                          Stop stop = Stop::Yes) {
-    if (len == 0) return Status::InvalidArg;
+    if (regOutOfRange(reg) || len == 0) return Status::InvalidArg;
     if (detail::checkTransferSpeed(BusType::busNo, speed.actualHz) !=
         Status::Ok)
       return Status::InvalidArg;
@@ -2370,7 +2385,7 @@ public:
 #if !defined(WIRESTREAM_NO_PROGMEM)
   static Status writeProgmem(uint16_t reg, const uint8_t *buf, uint16_t len,
                              Stop stop = Stop::Yes) {
-    if (!buf || len == 0) return Status::InvalidArg;
+    if (regOutOfRange(reg) || !buf || len == 0) return Status::InvalidArg;
 #if WIRESTREAM_BACKEND_ID == 4
     return write(reg, buf, len, stop);
 #else
@@ -2388,7 +2403,7 @@ public:
 #endif
 
   static Status read(uint16_t reg, uint8_t *buf, uint16_t len) {
-    if (!buf || len == 0) return Status::InvalidArg;
+    if (regOutOfRange(reg) || !buf || len == 0) return Status::InvalidArg;
 #if WIRESTREAM_BACKEND_ID == 4
     uint8_t prefix[2];
     const uint8_t prefixLength = makeReg(reg, prefix);

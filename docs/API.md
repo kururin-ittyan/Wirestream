@@ -25,7 +25,7 @@ enum class Stop : uint8_t { No = 0, Yes = 1 };
 | `Timeout` | タイムアウト |
 | `BusStuck` | バスが解放されない、またはリカバリ失敗 |
 | `ArbitrationLost` | マルチマスターで調停負け（自動再送なし） |
-| `InvalidArg` | NULL バッファ、長さ 0 などの不正な引数 |
+| `InvalidArg` | NULL バッファ、長さ 0、`regBytes == 1` で `0xFF` を超えるレジスタアドレスなどの不正な引数 |
 
 `Stop` 引数を取る書き込み API は既定で `Stop::Yes` です。`Stop::No` は
 その転送の末尾で STOP を発行しません。STOP なしでバスを保持している間は、
@@ -77,7 +77,12 @@ struct EepromTraits : wirestream::DefaultTraits {
 
 `sclHz` はそのデバイスで使用する速度、`maxSclHz` はデバイス上限、
 `regBytes` はレジスタアドレス長（1 または 2 バイト）です。2 バイトの
-レジスタアドレスは上位バイトから送信します。`dataLittleEndian` は
+レジスタアドレスは上位バイトから送信します。`regBytes == 1` のデバイスへ
+`0xFF` を超えるレジスタアドレスを渡すと、下位バイトへ切り捨てて誤った
+レジスタへアクセスするのではなく、転送を始める前に `Status::InvalidArg`
+を返します（`writeReg` / `readReg` / `writeReg16` / `readReg16` / `write` /
+`writeGen` / `writeProgmem` / `read`、およびストリーム構文経由も同じです）。
+16bit レジスタアドレスのデバイスでは `regBytes = 2` を指定してください。`dataLittleEndian` は
 `readReg16` / `writeReg16` のデータ順を指定します（既定はビッグエンディアン）。
 Traits の SCL 要求が `maxSclHz` を超える場合、またはバックエンドが
 要求速度を実現できない場合はコンパイルエラーです。
@@ -121,6 +126,12 @@ Low に張り付いていればリカバリも試みます。STOP なし転送�
 0ms で呼び出します。ゼロでもコマンド発行と即時の状態確認は行います。
 `generalCall(cmd)` は General Call アドレス `0x00` へ 1 バイトを書き込みます。
 `select()` は対象バスを選択する公開メソッドです。
+SDA/SCL ピンは ESP32 / RP2040・RP2350 / Renesas RA では `BusTraits` の
+`sdaPin` / `sclPin` で指定できますが、**Classic AVR / megaAVR では固定ピン
+（ハードウェアの TWI ルート）で指定不可**です。AVR/megaAVR で
+`sdaPin` / `sclPin` に `-1` 以外を指定すると、黙って無視されるのではなく
+`static_assert` でコンパイルエラーになります（既定の `-1` のままに
+してください）。
 
 `Bus` は次の公開コンパイル時定数も持ちます: `sclHz`, `timeoutUs`, `loops`,
 `speed`, `twbr`, `prescalerBits`, `busNo`, `sdaPin`, `sclPin`。
@@ -177,6 +188,8 @@ if (st == wirestream::Status::Ok) {
 
 - `writeReg` / `readReg` は 1 バイト、`write` / `read` はレジスタ指定の
   バースト転送です。レジスタ指定読み込みは Repeated START を使います。
+  `regBytes == 1` で `reg > 0xFF` の場合は転送前に `Status::InvalidArg`
+  を返します（上記 Traits 節参照）。
 - `writeReg16` / `readReg16` は 16bit データを扱い、順序は
   `Traits::dataLittleEndian` に従います。これはレジスタアドレス長とは別設定です。
 - `writeGen` は `gen(i)` が返すバイトを順に送ります。

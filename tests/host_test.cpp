@@ -41,7 +41,7 @@ int main() {
   static_assert(WIRESTREAM_BACKEND_ID == 1, "AVR backend expected");
   static_assert(WIRESTREAM_VERSION_MAJOR == 1 &&
                     WIRESTREAM_VERSION_MINOR == 9 &&
-                    WIRESTREAM_VERSION_PATCH == 1,
+                    WIRESTREAM_VERSION_PATCH == 2,
                 "version mismatch");
 
   // Compile-time address constants.
@@ -251,6 +251,37 @@ int main() {
     CHECK(Pca::write(0x06, 0, 2) == Status::InvalidArg);
     CHECK(Pca::read(0x06, 0, 2) == Status::InvalidArg);
     CHECK(mocktwi::state().startCount == 0);
+  }
+
+  // Issue #4: regBytes == 1 must reject reg > 0xFF before any transfer
+  // instead of silently truncating to the low byte (wrong register).
+  {
+    resetMock(0, 0);
+    uint8_t buf[2] = {0, 0};
+    uint8_t out = 0;
+    uint16_t out16 = 0;
+    struct Gen {
+      uint8_t operator()(uint16_t i) const { return (uint8_t)i; }
+    };
+    CHECK(Pca::writeReg(0x100, 0x20) == Status::InvalidArg);
+    CHECK(Pca::readReg(0x1FF, out) == Status::InvalidArg);
+    CHECK(Pca::writeReg16(0x100, 0x1234) == Status::InvalidArg);
+    CHECK(Pca::readReg16(0x100, out16) == Status::InvalidArg);
+    CHECK(Pca::write(0x100, buf, 2) == Status::InvalidArg);
+    CHECK(Pca::writeGen(0x100, 2, Gen()) == Status::InvalidArg);
+    CHECK(Pca::writeProgmem(0x100, buf, 2) == Status::InvalidArg);
+    CHECK(Pca::read(0x100, buf, 2) == Status::InvalidArg);
+    // Stream syntax goes through writeReg/readReg, so it is covered too.
+    CHECK((Stream<Pca>() << reg(0x100) << (uint8_t)0x20) ==
+          Status::InvalidArg);
+    CHECK((Stream<Pca>() >> reg(0x100) >> out) == Status::InvalidArg);
+    CHECK(mocktwi::state().startCount == 0);
+    CHECK(mocktwi::state().sentLen == 0);
+    // Boundary: 0xFF is still a valid 1-byte register address.
+    const uint8_t script[] = {0x08, 0x18, 0x28, 0x28};
+    resetMock(script, 4);
+    CHECK(Pca::writeReg(0xFF, 0x20) == Status::Ok);
+    CHECK(mocktwi::state().sent[1] == 0xFF);
   }
 
   // The maximum uint16_t transfer length does not wrap its index.

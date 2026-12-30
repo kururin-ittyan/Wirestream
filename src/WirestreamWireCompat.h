@@ -60,9 +60,13 @@ class WireCompat {
     return status_;
   }
 
-  void beginTransmission(uint16_t address) {
+  // The address parameters are uint64_t so a wide value (e.g.
+  // 0x10040) is rejected as out of range instead of being truncated
+  // to uint16_t (0x40) at the call boundary and reaching the wrong
+  // device.
+  void beginTransmission(uint64_t address) {
     txLength_ = 0;
-    address_ = address;
+    address_ = address > 0x7F ? 0 : (uint16_t)address;
     transmitting_ = true;
     invalidAddress_ = address > 0x7F;
     txOverflow_ = false;
@@ -127,7 +131,7 @@ class WireCompat {
     return wireStatus(status_);
   }
 
-  uint16_t requestFrom(uint16_t address, uint16_t quantity,
+  uint16_t requestFrom(uint64_t address, uint64_t quantity,
                        uint8_t stop = 1) {
     rxLength_ = 0;
     rxIndex_ = 0;
@@ -135,18 +139,19 @@ class WireCompat {
       status_ = Status::InvalidArg;
       return 0;
     }
-    if (quantity > BufferSize) quantity = (uint16_t)BufferSize;
+    if (quantity > BufferSize) quantity = BufferSize;
     if (quantity == 0) {
       status_ = Status::Ok;
       return 0;
     }
     status_ = runtime::readRaw<BusType>(
-        address, rxBuffer_, quantity, stop ? Stop::Yes : Stop::No, clockHz_);
+        address, rxBuffer_, (uint16_t)quantity,
+        stop ? Stop::Yes : Stop::No, clockHz_);
     if (status_ != Status::Ok) {
       busHeld_ = false;
       return 0;
     }
-    rxLength_ = quantity;
+    rxLength_ = (uint16_t)quantity;
     busHeld_ = stop == 0;
     return rxLength_;
   }

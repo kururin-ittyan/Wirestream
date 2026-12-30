@@ -23,7 +23,7 @@ For common questions and troubleshooting (Japanese), see the
 
 ## Status
 
-This is v1.9.2.
+This is v1.9.3.
 
 | Backend | Supported boards | Driver / core | SCL limit / FMP | Host test / CI compile target |
 | --- | --- | --- | --- | --- |
@@ -157,7 +157,7 @@ The register address and value are sent in one transaction. The syntax uses no
 buffer; its intermediate object holds only the register address. It does not
 support multi-byte burst expressions or 16-bit values. Use `Device::write()`,
 `writeGen()`, or `read()` for bursts and `writeReg16()` / `readReg16()` for
-16-bit values. See the [API reference](docs/API.md#opt-in-stream-syntax) for
+16-bit values. See the [API reference](docs/API.md#ストリーム構文オプトイン) for
 details.
 
 Examples:

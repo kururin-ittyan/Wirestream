@@ -41,7 +41,7 @@ int main() {
   static_assert(WIRESTREAM_BACKEND_ID == 1, "AVR backend expected");
   static_assert(WIRESTREAM_VERSION_MAJOR == 1 &&
                     WIRESTREAM_VERSION_MINOR == 9 &&
-                    WIRESTREAM_VERSION_PATCH == 2,
+                    WIRESTREAM_VERSION_PATCH == 3,
                 "version mismatch");
 
   // Compile-time address constants.
@@ -54,7 +54,7 @@ int main() {
   static_assert(Addr10<0x000>::headerW == 0xF0, "");
   static_assert(Addr10<0x3FF>::headerW == 0xF6, "");
   static_assert(sizeof(Stream<Pca>) == 1, "Stream must not contain a buffer");
-  static_assert(sizeof(PendingWrite<Pca>) == sizeof(uint16_t),
+  static_assert(sizeof(PendingWrite<Pca>) == sizeof(uint64_t),
                 "pending write stores only its register address");
 
   // Compile-time speed config (F_CPU = 16MHz).
@@ -162,6 +162,28 @@ int main() {
     CHECK(mocktwi::state().sent[1] == 0xA3);
     CHECK(mocktwi::state().sent[2] == 0x10);
     CHECK(mocktwi::state().sent[3] == 0xF3);
+  }
+
+  // Issue #9: a NACK on the second 10-bit address byte is an address
+  // NACK, not a data NACK (the byte travels the data path on AVR).
+  {
+    const uint8_t script[] = {0x08, 0x18, 0x30};
+    resetMock(script, 3);
+    CHECK(Dev10::writeReg(0x10, 0x5A) == Status::AddrNack);
+    CHECK(mocktwi::state().sentLen == 2);
+    CHECK(mocktwi::state().stopCount == 1);
+  }
+  {
+    const uint8_t script[] = {0x08, 0x18, 0x30};
+    resetMock(script, 3);
+    uint8_t buf[1] = {0};
+    CHECK(Dev10::readRaw(buf, 1) == Status::AddrNack);
+  }
+  // A NACK after both address bytes is still a data NACK.
+  {
+    const uint8_t script[] = {0x08, 0x18, 0x28, 0x30};
+    resetMock(script, 4);
+    CHECK(Dev10::writeReg(0x10, 0x5A) == Status::DataNack);
   }
 
   // 16-bit register address (EEPROM traits) + per-device speed switch.
@@ -275,6 +297,17 @@ int main() {
     CHECK((Stream<Pca>() << reg(0x100) << (uint8_t)0x20) ==
           Status::InvalidArg);
     CHECK((Stream<Pca>() >> reg(0x100) >> out) == Status::InvalidArg);
+    // Issue #10: values wider than uint16_t must not truncate to a
+    // valid register (0x10000 -> 0x00, 0x10040 -> 0x40) at the call
+    // boundary, for either register width or the stream syntax.
+    CHECK(Pca::writeReg(0x10000, 0x20) == Status::InvalidArg);
+    CHECK(Pca::readReg(0x10040, out) == Status::InvalidArg);
+    CHECK(Eeprom::writeReg(0x10000, 0x20) == Status::InvalidArg);
+    CHECK(Eeprom::readReg(0x1FFFF, out) == Status::InvalidArg);
+    CHECK(Eeprom::write(0x10000, buf, 2) == Status::InvalidArg);
+    CHECK((Stream<Pca>() << reg(0x10000) << (uint8_t)0x20) ==
+          Status::InvalidArg);
+    CHECK((Stream<Pca>() >> reg(0x10040) >> out) == Status::InvalidArg);
     CHECK(mocktwi::state().startCount == 0);
     CHECK(mocktwi::state().sentLen == 0);
     // Boundary: 0xFF is still a valid 1-byte register address.
@@ -376,6 +409,9 @@ int main() {
     CHECK(runtime::probe(0x80) == Status::InvalidArg);
     CHECK(runtime::writeReg(0x100, 0, 0) == Status::InvalidArg);
     CHECK(runtime::readReg(0x100, 0, out) == Status::InvalidArg);
+    // Issue #10: a wide runtime register must not truncate to 0x00.
+    CHECK(runtime::writeReg(0x40, 0x100, 0) == Status::InvalidArg);
+    CHECK(runtime::readReg(0x40, 0x10040, out) == Status::InvalidArg);
     CHECK(mocktwi::state().startCount == 0);
   }
   {
@@ -533,6 +569,28 @@ int main() {
     compat.beginTransmission(0x80);
     CHECK(compat.endTransmission() == 4);
     CHECK(compat.lastStatus() == Status::InvalidArg);
+
+    // Issue #10: a wide address must not truncate to a valid one
+    // (0x10040 -> 0x40) and reach the wrong device.
+    compat.beginTransmission(0x10040);
+    CHECK(compat.write((uint8_t)0x01) == 1);
+    CHECK(compat.endTransmission() == 4);
+    CHECK(compat.lastStatus() == Status::InvalidArg);
+    CHECK(compat.requestFrom(0x10040, 1) == 0);
+    CHECK(compat.lastStatus() == Status::InvalidArg);
+    CHECK(mocktwi::state().startCount == 0);
+  }
+  {
+    // A wide quantity clamps to the buffer size instead of
+    // truncating (0x10001 -> 1).
+    const uint8_t script[] = {0x08, 0x40, 0x50, 0x58};
+    const uint8_t recv[] = {0xA5, 0x5A};
+    resetMock(script, 4);
+    mocktwi::state().recv(recv, 2);
+    SmallWireCompat compat;
+    CHECK(compat.requestFrom(0x40, 0x10001) == 2);
+    CHECK(compat.read() == 0xA5);
+    CHECK(compat.read() == 0x5A);
   }
   {
     resetMock(0, 0);

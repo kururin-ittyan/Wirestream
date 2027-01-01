@@ -11,6 +11,7 @@
 #define F_CPU 48000000UL
 #define WIRE_SDA_PIN 18
 #define WIRE_SCL_PIN 19
+#define PINS_COUNT 22
 
 #define INPUT_PULLUP 2
 #define OUTPUT 1

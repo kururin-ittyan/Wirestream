@@ -108,6 +108,9 @@ int main() {
   {
     const uint8_t before = mockesp32::state().eventCount;
     CHECK(Pca::writeReg(0x100, 0xCC) == Status::InvalidArg);
+    // Issue #10: a wide register must not truncate to a valid one.
+    CHECK(Pca::writeReg(0x10000, 0xCC) == Status::InvalidArg);
+    CHECK(SlowDevice::writeReg(0x10000, 0xCC) == Status::InvalidArg);
     CHECK(mockesp32::state().eventCount == before);
   }
 
@@ -154,6 +157,8 @@ int main() {
   const uint8_t eventsBeforeInvalidAddress = mockesp32::state().eventCount;
   CHECK(runtime::writeReg<>(0x100, 0, 0) == Status::InvalidArg);
   CHECK(runtime::readReg<>(0x100, 0, val) == Status::InvalidArg);
+  CHECK(runtime::writeReg<>(0x40, 0x100, 0) == Status::InvalidArg);
+  CHECK(runtime::readReg<>(0x40, 0x10040, val) == Status::InvalidArg);
   CHECK(mockesp32::state().eventCount == eventsBeforeInvalidAddress);
 
   // Runtime addressing explicitly transmits the 7-bit address.
@@ -224,6 +229,8 @@ int main() {
   CHECK(CustomBus::begin(true) == Status::Ok);
   CHECK(mockesp32::state().buses[1].config.sda_io_num == 8);
   CHECK(mockesp32::state().buses[1].config.scl_io_num == 9);
+  CHECK(mockesp32::state().buses[1].config.flags.enable_internal_pullup ==
+        1);
   const uint8_t customDeviceIndex = mockesp32::state().deviceCount;
   CHECK(CustomDevice::writeReg(0x01, 0x02) == Status::Ok);
   CHECK(mockesp32::state().devices[customDeviceIndex].config.scl_speed_hz ==
@@ -232,25 +239,69 @@ int main() {
         2500);
   CHECK(NoWaitDevice::probe() == Status::Ok);
   CHECK(mockesp32::state().lastTimeoutMs == 0);
+  // Issue #7: begin() with a different pull-up setting on an existing
+  // bus must not silently keep the old setting; the bus is recreated
+  // with the requested setting and devices are re-created lazily.
+  {
+    const uint8_t createsBefore = mockesp32::state().busCreates;
+    const uint8_t deletionsBefore = mockesp32::state().deletions;
+    const uint8_t deviceCreatesBefore = mockesp32::state().deviceCreates;
+    CHECK(CustomBus::begin() == Status::Ok);
+    CHECK(mockesp32::state().busCreates == createsBefore + 1);
+    CHECK(mockesp32::state().deletions == deletionsBefore + 1);
+    mockesp32::Bus &recreated =
+        mockesp32::state().buses[mockesp32::state().busCreates - 1];
+    CHECK(recreated.config.sda_io_num == 8);
+    CHECK(recreated.config.scl_io_num == 9);
+    CHECK(recreated.config.flags.enable_internal_pullup == 0);
+    CHECK(CustomDevice::writeReg(0x01, 0x02) == Status::Ok);
+    CHECK(mockesp32::state().deviceCreates == deviceCreatesBefore + 1);
+    CHECK(mockesp32::state()
+              .devices[mockesp32::state().deviceCount - 1]
+              .bus == &recreated);
+    // Same setting again: no recreation.
+    CHECK(CustomBus::begin() == Status::Ok);
+    CHECK(mockesp32::state().busCreates == createsBefore + 1);
+    // recover(true) also applies the requested setting.
+    CHECK(CustomBus::recover(true) == Status::Ok);
+    CHECK(mockesp32::state().busCreates == createsBefore + 2);
+    CHECK(mockesp32::state()
+              .buses[mockesp32::state().busCreates - 1]
+              .config.flags.enable_internal_pullup == 1);
+    CHECK(CustomDevice::writeReg(0x01, 0x02) == Status::Ok);
+  }
   const uint8_t resetsBeforeRecovery = mockesp32::state().resetCount;
   mockesp32::state().gpioHigh[8] = false;
-  CHECK(CustomBus::begin() == Status::Ok);
+  CHECK(CustomBus::begin(true) == Status::Ok);
   CHECK(mockesp32::state().resetCount == resetsBeforeRecovery + 1);
   mockesp32::state().gpioHigh[8] = false;
   mockesp32::state().resetReleasesBus = false;
   CHECK(CustomBus::recover() == Status::BusStuck);
   mockesp32::state().resetReleasesBus = true;
-  CustomBus::end();
-  CHECK(mockesp32::state().deletions == 1);
-
-  Bus<>::end();
-  CHECK(mockesp32::state().deletions == 2);
+  {
+    const uint8_t deletionsBeforeEnd = mockesp32::state().deletions;
+    CustomBus::end();
+    CHECK(mockesp32::state().deletions == deletionsBeforeEnd + 1);
+    Bus<>::end();
+    CHECK(mockesp32::state().deletions == deletionsBeforeEnd + 2);
+  }
 
   // The IDF master-device configuration accepts 1 MHz Fast-mode Plus.
   resetMock();
-  CHECK(FastPlusBus::begin() == Status::Ok);
+  // Issue #7: a transfer auto-creates the bus without internal
+  // pull-ups; a later begin(true) must enable them (by recreation),
+  // not report success while leaving them off.
   CHECK(FastPlusDevice::writeReg(0x00, 0x20) == Status::Ok);
-  CHECK(mockesp32::state().devices[0].config.scl_speed_hz == 1000000);
+  CHECK(mockesp32::state().buses[0].config.flags.enable_internal_pullup ==
+        0);
+  CHECK(FastPlusBus::begin(true) == Status::Ok);
+  CHECK(mockesp32::state().busCreates == 2);
+  CHECK(mockesp32::state().buses[1].config.flags.enable_internal_pullup ==
+        1);
+  CHECK(FastPlusDevice::writeReg(0x00, 0x20) == Status::Ok);
+  CHECK(mockesp32::state().devices[mockesp32::state().deviceCount - 1]
+            .config.scl_speed_hz == 1000000);
+  FastPlusBus::end();
 
   if (failures == 0) {
     printf("esp32_host_test: all checks passed\n");

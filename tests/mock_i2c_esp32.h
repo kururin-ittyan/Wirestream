@@ -10,6 +10,7 @@
 #define WIRESTREAM_HOST_TEST 1
 #define WIRESTREAM_HOST_TEST_ESP32 1
 #define SOC_I2C_NUM 2
+#define SOC_GPIO_PIN_COUNT 40
 #define SDA 21
 #define SCL 22
 
@@ -104,7 +105,7 @@ struct Event {
 };
 
 struct State {
-  Bus buses[2];
+  Bus buses[8];
   Device devices[32];
   Event events[64];
   uint8_t eventCount;
@@ -146,7 +147,7 @@ typedef mockesp32::Device *i2c_master_dev_handle_t;
 inline esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *config,
                                     i2c_master_bus_handle_t *handle) {
   mockesp32::State &s = mockesp32::state();
-  if (s.busCreates >= 2) return ESP_ERR_NO_MEM;
+  if (s.busCreates >= 8) return ESP_ERR_NO_MEM;
   mockesp32::Bus &bus = s.buses[s.busCreates++];
   bus.config = *config;
   bus.active = true;

@@ -7,14 +7,16 @@ namespace wirestream {
 
 class RegisterAddress {
  public:
-  explicit RegisterAddress(uint16_t value) : value_(value) {}
-  uint16_t value() const { return value_; }
+  explicit RegisterAddress(uint64_t value) : value_(value) {}
+  uint64_t value() const { return value_; }
 
  private:
-  uint16_t value_;
+  uint64_t value_;
 };
 
-inline RegisterAddress reg(uint16_t value) { return RegisterAddress(value); }
+// uint64_t so a wide register value is rejected by Device
+// instead of being truncated first.
+inline RegisterAddress reg(uint64_t value) { return RegisterAddress(value); }
 
 template <typename DeviceType>
 class Stream {};
@@ -22,27 +24,27 @@ class Stream {};
 template <typename DeviceType>
 class PendingWrite {
  public:
-  explicit PendingWrite(uint16_t reg) : reg_(reg) {}
+  explicit PendingWrite(uint64_t reg) : reg_(reg) {}
 
   Status write(uint8_t value) const {
     return DeviceType::writeReg(reg_, value);
   }
 
  private:
-  uint16_t reg_;
+  uint64_t reg_;
 };
 
 template <typename DeviceType>
 class PendingRead {
  public:
-  explicit PendingRead(uint16_t reg) : reg_(reg) {}
+  explicit PendingRead(uint64_t reg) : reg_(reg) {}
 
   Status read(uint8_t &value) const {
     return DeviceType::readReg(reg_, value);
   }
 
  private:
-  uint16_t reg_;
+  uint64_t reg_;
 };
 
 template <typename DeviceType>

@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.9.3 (2026-12-28)
+
+- Fix ESP32 internal pull-up being silently ignored on an existing bus
+  (Issue #7): `begin()` / `recover()` with a `pullup` setting different
+  from the already-created bus now recreates the bus with the requested
+  setting (device handles are re-created lazily on the next transfer)
+  instead of reporting success while keeping the old setting. A
+  transfer that auto-creates the bus no longer risks undoing a
+  `begin(true)` setting either.
+- Validate `BusTraits` pins at compile time (Issue #8): negative values
+  other than `-1`, a one-sided pin specification colliding with the
+  other side's default pin, and RP2040/RP2350 pins that are not I2C
+  pins for the selected bus (I2C0 SDA GPIO%4==0 / SCL GPIO%4==1, I2C1
+  SDA GPIO%4==2 / SCL GPIO%4==3) are now `static_assert` errors.
+  **Compatibility impact:** code that specified such pins (which could
+  not work as written) will now fail to compile; specify a valid pin
+  pair, or both pins when overriding a default.
+  On Renesas RA the pin range itself is checked at runtime instead:
+  `PINS_COUNT` there expands to a `PINCOUNT_fn()` call and cannot
+  appear in a `static_assert`.
+- Report a NACK on the second 10-bit address byte as `AddrNack` on
+  Classic AVR / megaAVR (Issue #9), matching the other backends; it
+  was `DataNack` because the byte travels the data path there.
+- Stop truncating wide address/register values (Issue #10): `Device`
+  register parameters, the stream-syntax `reg()`, the runtime
+  `writeReg` / `readReg` register, and `WireCompat`
+  `beginTransmission` / `requestFrom` address (and quantity) now take
+  `uint64_t`, so values such as `0x10000` / `0x10040` are rejected as
+  out of range instead of truncating to a valid register/device.
+  **Compatibility impact:** normal call sites are source-compatible,
+  but code that names these functions by their exact signature (e.g.
+  function pointers) must update the parameter types.
+- Fix documentation links and stale text (Issue #11): the English
+  README's API-reference anchor, stale line-number links in
+  `docs/REVIEW_1.6.0.md`, a garbled ESP32-core sentence in the FAQ, and
+  an outdated development-branch note.
+
 ## 1.9.2 (2026-12-28)
 
 - Fix register-address truncation (Issue #4): with `regBytes == 1`, passing

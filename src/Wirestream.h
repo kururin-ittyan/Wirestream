@@ -11,7 +11,7 @@
 
 #define WIRESTREAM_VERSION_MAJOR 1
 #define WIRESTREAM_VERSION_MINOR 9
-#define WIRESTREAM_VERSION_PATCH 2
+#define WIRESTREAM_VERSION_PATCH 3
 
 // ---------------------------------------------------------------------------
 // Backend selection
@@ -498,6 +498,17 @@ inline int16_t espDefaultSclPin() {
 #endif
 }
 
+#if defined(SDA)
+static constexpr int16_t kEspDefaultSdaPin = (int16_t)SDA;
+#else
+static constexpr int16_t kEspDefaultSdaPin = -1;
+#endif
+#if defined(SCL)
+static constexpr int16_t kEspDefaultSclPin = (int16_t)SCL;
+#else
+static constexpr int16_t kEspDefaultSclPin = -1;
+#endif
+
 struct EspDeviceSlot {
   i2c_master_dev_handle_t handle;
   EspDeviceSlot *next;
@@ -510,8 +521,10 @@ struct EspBusContext {
   EspDeviceSlot *devices;
   int16_t sdaPin;
   int16_t sclPin;
+  bool pullup;
 
-  EspBusContext() : handle(0), devices(0), sdaPin(-1), sclPin(-1) {}
+  EspBusContext()
+      : handle(0), devices(0), sdaPin(-1), sclPin(-1), pullup(false) {}
 };
 
 inline EspBusContext &espBus(uint8_t busNo) {
@@ -533,15 +546,34 @@ constexpr int espTimeoutMs(uint32_t timeoutUs) {
              : (int)(((uint64_t)timeoutUs + 999ULL) / 1000ULL);
 }
 
+// explicitPullup distinguishes a user-facing begin()/recover() request
+// from the internal auto-create on transfer: the latter must not undo a
+// pull-up setting chosen by begin(true), so it accepts an existing bus
+// as-is. An explicit request whose pull-up setting differs from the
+// existing bus recreates the bus (the ESP-IDF flag is fixed at bus
+// creation); device handles are dropped and re-created lazily on the
+// next transfer. Silently keeping the old setting would make
+// begin(true) report success without enabling the internal pull-ups.
 inline Status ensureEspBus(uint8_t busNo, int16_t sdaPin, int16_t sclPin,
-                           bool pullup) {
+                           bool pullup, bool explicitPullup = false) {
   if (busNo > 1 || sdaPin < 0 || sclPin < 0 || sdaPin == sclPin)
     return Status::InvalidArg;
   EspBusContext &context = espBus(busNo);
   if (context.handle) {
-    return context.sdaPin == sdaPin && context.sclPin == sclPin
-               ? Status::Ok
-               : Status::InvalidArg;
+    if (context.sdaPin != sdaPin || context.sclPin != sclPin)
+      return Status::InvalidArg;
+    if (!explicitPullup || context.pullup == pullup) return Status::Ok;
+    for (EspDeviceSlot *slot = context.devices; slot; slot = slot->next) {
+      if (slot->handle) {
+        i2c_master_bus_rm_device(slot->handle);
+        slot->handle = 0;
+      }
+    }
+    i2c_del_master_bus(context.handle);
+    context.handle = 0;
+    context.sdaPin = -1;
+    context.sclPin = -1;
+    context.pullup = false;
   }
   i2c_master_bus_config_t config = {};
   config.i2c_port = busNo;
@@ -555,6 +587,9 @@ inline Status ensureEspBus(uint8_t busNo, int16_t sdaPin, int16_t sclPin,
   if (status == Status::Ok) {
     context.sdaPin = sdaPin;
     context.sclPin = sclPin;
+    context.pullup = pullup;
+  } else {
+    context.handle = 0;
   }
   return status;
 }
@@ -616,8 +651,18 @@ inline Status ensureEspDevice(i2c_master_dev_handle_t &handle) {
         espStatus(i2c_master_bus_add_device(context.handle, &config, &created));
     if (status != Status::Ok) return status;
     slot.handle = created;
-    slot.next = context.devices;
-    context.devices = &slot;
+    bool linked = false;
+    for (EspDeviceSlot *current = context.devices; current;
+         current = current->next) {
+      if (current == &slot) {
+        linked = true;
+        break;
+      }
+    }
+    if (!linked) {
+      slot.next = context.devices;
+      context.devices = &slot;
+    }
   }
   handle = slot.handle;
   return Status::Ok;
@@ -747,6 +792,17 @@ inline int16_t raDefaultSclPin() {
 #endif
 }
 
+#if defined(WIRE_SDA_PIN)
+static constexpr int16_t kRaDefaultSdaPin = (int16_t)WIRE_SDA_PIN;
+#else
+static constexpr int16_t kRaDefaultSdaPin = -1;
+#endif
+#if defined(WIRE_SCL_PIN)
+static constexpr int16_t kRaDefaultSclPin = (int16_t)WIRE_SCL_PIN;
+#else
+static constexpr int16_t kRaDefaultSclPin = -1;
+#endif
+
 inline uint8_t &activeRaBusNo() {
   static uint8_t busNo = 0;
   return busNo;
@@ -777,6 +833,10 @@ inline Status raEnsureBus(uint8_t busNo, int16_t sdaPin, int16_t sclPin,
                           uint32_t speedHz, bool) {
   if (sdaPin < 0) sdaPin = raDefaultSdaPin();
   if (sclPin < 0) sclPin = raDefaultSclPin();
+#if defined(PINS_COUNT)
+  if (sdaPin >= (int16_t)PINS_COUNT || sclPin >= (int16_t)PINS_COUNT)
+    return Status::InvalidArg;
+#endif
   const Status status =
       (Status)WIRESTREAM_RENESAS_ENSURE(busNo, sdaPin, sclPin, speedHz);
   if (status == Status::Ok) activeRaSpeed() = speedHz;
@@ -961,6 +1021,10 @@ inline Status raEnsureBus(uint8_t busNo, int16_t sdaPin, int16_t sclPin,
   if (sclPin < 0) sclPin = raDefaultSclPin();
   if (sdaPin < 0 || sclPin < 0 || sdaPin == sclPin)
     return Status::InvalidArg;
+#if defined(PINS_COUNT)
+  if (sdaPin >= (int16_t)PINS_COUNT || sclPin >= (int16_t)PINS_COUNT)
+    return Status::InvalidArg;
+#endif
   return raOpen(busNo, sdaPin, sclPin, speedHz, pullup);
 }
 
@@ -1814,6 +1878,17 @@ inline Status probeRpAddress(uint16_t address, bool tenBit,
 }
 #endif
 
+#if WIRESTREAM_BACKEND_ID == 1 || WIRESTREAM_BACKEND_ID == 2
+// The second (low) byte of a 10-bit address goes through the data-byte
+// path on classic AVR / megaAVR, so its NACK surfaces as DataNack.
+// It is still an address-phase NACK; report it as AddrNack to match
+// the other backends (and waitReady()'s ACK polling).
+inline Status sendSecondAddressByte(uint8_t b, uint32_t loops) {
+  const Status st = sendByte(b, loops);
+  return st == Status::DataNack ? Status::AddrNack : st;
+}
+#endif
+
 // Address phases. Addr::tenBit is a compile-time constant, so the unused
 // branch is eliminated by the compiler.
 template <typename Addr>
@@ -1823,12 +1898,12 @@ inline Status startWriteAddr(uint32_t loops) {
   if (st != Status::Ok) return st;
   st = sendByte(Addr::firstW, loops);
   if (st != Status::Ok) return st;
-  if (Addr::tenBit) st = sendByte(Addr::second, loops);
+  if (Addr::tenBit) st = sendSecondAddressByte(Addr::second, loops);
   return st;
 #elif WIRESTREAM_BACKEND_ID == 2
   Status st = startMegaAddress(Addr::firstW, loops);
   if (st != Status::Ok) return st;
-  if (Addr::tenBit) st = sendByte(Addr::second, loops);
+  if (Addr::tenBit) st = sendSecondAddressByte(Addr::second, loops);
   return st;
 #elif WIRESTREAM_BACKEND_ID == 3
   (void)loops;
@@ -1934,9 +2009,31 @@ struct Bus {
   static_assert(BusNo < SOC_I2C_NUM,
                 "Wirestream: selected I2C port is unavailable on this ESP32");
 #endif
+  // Only -1 means "use the variant default"; any other negative value
+  // would silently fall back to the default, so reject it.
+  static_assert(BusTraits::sdaPin >= -1 && BusTraits::sclPin >= -1,
+                "Wirestream: ESP32 pin traits must be -1 (default) or a "
+                "GPIO number");
+#if defined(SOC_GPIO_PIN_COUNT)
+  static_assert(BusTraits::sdaPin < SOC_GPIO_PIN_COUNT &&
+                    BusTraits::sclPin < SOC_GPIO_PIN_COUNT,
+                "Wirestream: ESP32 pin trait is not a GPIO on this SoC");
+#endif
   static_assert(BusTraits::sdaPin == -1 || BusTraits::sclPin == -1 ||
                     BusTraits::sdaPin != BusTraits::sclPin,
                 "Wirestream: ESP32 SDA and SCL pins must differ");
+  // One-sided specification must not collide with the other side's
+  // variant default pin.
+  static_assert(BusTraits::sclPin == -1 ||
+                    BusTraits::sdaPin != -1 ||
+                    BusTraits::sclPin != detail::kEspDefaultSdaPin,
+                "Wirestream: ESP32 SCL pin collides with the default "
+                "SDA pin (specify both pins or neither)");
+  static_assert(BusTraits::sdaPin == -1 ||
+                    BusTraits::sclPin != -1 ||
+                    BusTraits::sdaPin != detail::kEspDefaultSclPin,
+                "Wirestream: ESP32 SDA pin collides with the default "
+                "SCL pin (specify both pins or neither)");
 #elif WIRESTREAM_BACKEND_ID == 3
   static_assert(BusNo <= 1, "Wirestream: RP2040 has I2C0 and I2C1 only");
   static_assert(BusTraits::sdaPin == -1 ||
@@ -1947,14 +2044,46 @@ struct Bus {
                     (BusTraits::sclPin >= 0 &&
                      BusTraits::sclPin <= detail::kRpGpioMax),
                 "Wirestream: invalid RP2040 SCL pin trait");
+  // The RP2040/RP2350 pin mux only routes I2C0 SDA to GPIO 0/4/8/...,
+  // I2C0 SCL to 1/5/9/..., I2C1 SDA to 2/6/10/... and I2C1 SCL to
+  // 3/7/11/... (pin % 4). Any other pin cannot carry this bus, and
+  // this also rejects a one-sided specification that collides with
+  // the other side's default pin (a default SDA pin is never a valid
+  // SCL pin for the same bus, and vice versa).
+  static_assert(BusTraits::sdaPin == -1 ||
+                    BusTraits::sdaPin % 4 == (BusNo == 0 ? 0 : 2),
+                "Wirestream: RP2040 SDA pin is not an I2C SDA pin for "
+                "this bus (I2C0: GPIO%4==0, I2C1: GPIO%4==2)");
+  static_assert(BusTraits::sclPin == -1 ||
+                    BusTraits::sclPin % 4 == (BusNo == 0 ? 1 : 3),
+                "Wirestream: RP2040 SCL pin is not an I2C SCL pin for "
+                "this bus (I2C0: GPIO%4==1, I2C1: GPIO%4==3)");
   static_assert(BusTraits::sdaPin == -1 || BusTraits::sclPin == -1 ||
                     BusTraits::sdaPin != BusTraits::sclPin,
                 "Wirestream: RP2040 SDA and SCL pins must differ");
 #elif WIRESTREAM_BACKEND_ID == 5
   static_assert(BusNo <= 2, "Wirestream: RA4M1 has IIC channels 0 through 2");
+  static_assert(BusTraits::sdaPin >= -1 && BusTraits::sclPin >= -1,
+                "Wirestream: Renesas pin traits must be -1 (default) or "
+                "a pin number");
+  // No compile-time pin range assert here: on renesas_uno, PINS_COUNT
+  // expands to a PINCOUNT_fn() call, so it is not a constant expression
+  // and cannot appear in a static_assert. The range is checked at
+  // runtime in raEnsureBus()/raConfigurePins(), which reject
+  // pins >= PINS_COUNT with Status::InvalidArg.
   static_assert(BusTraits::sdaPin == -1 || BusTraits::sclPin == -1 ||
                     BusTraits::sdaPin != BusTraits::sclPin,
                 "Wirestream: Renesas SDA and SCL pins must differ");
+  static_assert(BusTraits::sclPin == -1 ||
+                    BusTraits::sdaPin != -1 ||
+                    BusTraits::sclPin != detail::kRaDefaultSdaPin,
+                "Wirestream: Renesas SCL pin collides with the default "
+                "SDA pin (specify both pins or neither)");
+  static_assert(BusTraits::sdaPin == -1 ||
+                    BusTraits::sclPin != -1 ||
+                    BusTraits::sdaPin != detail::kRaDefaultSclPin,
+                "Wirestream: Renesas SDA pin collides with the default "
+                "SCL pin (specify both pins or neither)");
 #else
   static_assert(BusNo == 0, "Wirestream: AVR has a single TWI bus");
   // Classic AVR / megaAVR TWI pins are fixed by the hardware route; a
@@ -1994,7 +2123,7 @@ struct Bus {
         BusTraits::sdaPin < 0 ? detail::espDefaultSdaPin() : BusTraits::sdaPin;
     const int16_t scl =
         BusTraits::sclPin < 0 ? detail::espDefaultSclPin() : BusTraits::sclPin;
-    Status st = detail::ensureEspBus(BusNo, sda, scl, pullup);
+    Status st = detail::ensureEspBus(BusNo, sda, scl, pullup, true);
     if (st != Status::Ok) return st;
     if (!detail::espGpioHigh(sda) || !detail::espGpioHigh(scl)) {
       st = detail::espRecoverBus(BusNo, sda, scl);
@@ -2085,6 +2214,7 @@ public:
     context.devices = 0;
     context.sdaPin = -1;
     context.sclPin = -1;
+    context.pullup = false;
 #elif WIRESTREAM_BACKEND_ID == 5
     detail::raCloseBus(BusNo);
 #else
@@ -2102,7 +2232,7 @@ public:
         BusTraits::sdaPin < 0 ? detail::espDefaultSdaPin() : BusTraits::sdaPin;
     const int16_t scl =
         BusTraits::sclPin < 0 ? detail::espDefaultSclPin() : BusTraits::sclPin;
-    Status st = detail::ensureEspBus(BusNo, sda, scl, pullup);
+    Status st = detail::ensureEspBus(BusNo, sda, scl, pullup, true);
     if (st != Status::Ok) return st;
     st = detail::espRecoverBus(BusNo, sda, scl);
     if (st == Status::Ok) detail::clearTransfer(BusNo);
@@ -2249,12 +2379,14 @@ private:
   }
 #endif
 
-  // A 1-byte register address cannot represent reg > 0xFF; reject it
-  // instead of silently truncating to the low byte (wrong register).
-  // regBytes is a compile-time constant, so this folds away for
-  // 2-byte-register devices.
-  static bool regOutOfRange(uint16_t reg) {
-    return Traits::regBytes == 1 && reg > 0xFF;
+  // A register address wider than regBytes cannot be represented;
+  // reject it instead of silently truncating to the low bytes (wrong
+  // register). The public reg parameters are uint64_t so that a wide
+  // value (e.g. 0x10000, or a negative int converted to a huge
+  // unsigned value) is seen by this check instead of being truncated
+  // to uint16_t at the call boundary first.
+  static bool regOutOfRange(uint64_t reg) {
+    return Traits::regBytes == 1 ? reg > 0xFF : reg > 0xFFFF;
   }
 
   static Status sendReg(uint16_t reg) {
@@ -2266,34 +2398,34 @@ private:
   }
 
 public:
-  static Status writeReg(uint16_t reg, uint8_t val, Stop stop = Stop::Yes) {
+  static Status writeReg(uint64_t reg, uint8_t val, Stop stop = Stop::Yes) {
     if (regOutOfRange(reg)) return Status::InvalidArg;
 #if WIRESTREAM_BACKEND_ID == 4
     uint8_t prefix[2];
-    const uint8_t prefixLength = makeReg(reg, prefix);
+    const uint8_t prefixLength = makeReg((uint16_t)reg, prefix);
     return espWrite(prefix, prefixLength, &val, 1, stop);
 #else
     Status st = applySpeed();
     if (st != Status::Ok) return st;
     st = detail::startWriteAddr<Addr>(loops);
-    if (st == Status::Ok) st = sendReg(reg);
+    if (st == Status::Ok) st = sendReg((uint16_t)reg);
     if (st == Status::Ok)
       st = detail::sendByte(val, loops, stop == Stop::Yes);
     return detail::finish(st, loops, stop, BusType::busNo, speed.actualHz);
 #endif
   }
 
-  static Status readReg(uint16_t reg, uint8_t &out) {
+  static Status readReg(uint64_t reg, uint8_t &out) {
     if (regOutOfRange(reg)) return Status::InvalidArg;
 #if WIRESTREAM_BACKEND_ID == 4
     uint8_t prefix[2];
-    const uint8_t prefixLength = makeReg(reg, prefix);
+    const uint8_t prefixLength = makeReg((uint16_t)reg, prefix);
     return espRead(prefix, prefixLength, &out, 1);
 #elif WIRESTREAM_BACKEND_ID == 5
     Status st = applySpeed();
     if (st != Status::Ok) return st;
     st = detail::startWriteAddr<Addr>(loops);
-    if (st == Status::Ok) st = sendReg(reg);
+    if (st == Status::Ok) st = sendReg((uint16_t)reg);
     if (st == Status::Ok) st = detail::repeatedReadAddr<Addr>(loops);
     if (st == Status::Ok) st = detail::raReadBytes(&out, 1, loops);
     return detail::finish(st, loops, Stop::Yes, BusType::busNo,
@@ -2302,7 +2434,7 @@ public:
     Status st = applySpeed();
     if (st != Status::Ok) return st;
     st = detail::startWriteAddr<Addr>(loops);
-    if (st == Status::Ok) st = sendReg(reg);
+    if (st == Status::Ok) st = sendReg((uint16_t)reg);
     if (st == Status::Ok) st = detail::repeatedReadAddr<Addr>(loops);
     if (st == Status::Ok) st = detail::recvByte(out, false, loops, true);
     return detail::finish(st, loops, Stop::Yes, BusType::busNo,
@@ -2310,7 +2442,7 @@ public:
 #endif
   }
 
-  static Status writeReg16(uint16_t reg, uint16_t val,
+  static Status writeReg16(uint64_t reg, uint16_t val,
                            Stop stop = Stop::Yes) {
     uint8_t b[2];
     if (Traits::dataLittleEndian) {
@@ -2323,7 +2455,7 @@ public:
     return write(reg, b, 2, stop);
   }
 
-  static Status readReg16(uint16_t reg, uint16_t &out) {
+  static Status readReg16(uint64_t reg, uint16_t &out) {
     uint8_t b[2];
     Status st = read(reg, b, 2);
     if (st == Status::Ok) {
@@ -2334,18 +2466,18 @@ public:
     return st;
   }
 
-  static Status write(uint16_t reg, const uint8_t *buf, uint16_t len,
+  static Status write(uint64_t reg, const uint8_t *buf, uint16_t len,
                       Stop stop = Stop::Yes) {
     if (regOutOfRange(reg) || !buf || len == 0) return Status::InvalidArg;
 #if WIRESTREAM_BACKEND_ID == 4
     uint8_t prefix[2];
-    const uint8_t prefixLength = makeReg(reg, prefix);
+    const uint8_t prefixLength = makeReg((uint16_t)reg, prefix);
     return espWrite(prefix, prefixLength, buf, len, stop);
 #else
     Status st = applySpeed();
     if (st != Status::Ok) return st;
     st = detail::startWriteAddr<Addr>(loops);
-    if (st == Status::Ok) st = sendReg(reg);
+    if (st == Status::Ok) st = sendReg((uint16_t)reg);
     for (uint16_t i = 0; st == Status::Ok && i < len; ++i) {
       st = detail::sendByte(buf[i], loops,
                             stop == Stop::Yes && i + 1 == len);
@@ -2358,7 +2490,7 @@ public:
   // ESP-IDF requires a contiguous write range, so that backend stages it on
   // the stack; register-mock backends stream each generated byte directly.
   template <typename Gen>
-  static Status writeGen(uint16_t reg, uint16_t len, Gen gen,
+  static Status writeGen(uint64_t reg, uint16_t len, Gen gen,
                          Stop stop = Stop::Yes) {
     if (regOutOfRange(reg) || len == 0) return Status::InvalidArg;
     if (detail::checkTransferSpeed(BusType::busNo, speed.actualHz) !=
@@ -2373,7 +2505,7 @@ public:
     Status st = applySpeed();
     if (st != Status::Ok) return st;
     st = detail::startWriteAddr<Addr>(loops);
-    if (st == Status::Ok) st = sendReg(reg);
+    if (st == Status::Ok) st = sendReg((uint16_t)reg);
     for (uint16_t i = 0; st == Status::Ok && i < len; ++i) {
       st = detail::sendByte((uint8_t)gen(i), loops,
                             stop == Stop::Yes && i + 1 == len);
@@ -2383,7 +2515,7 @@ public:
   }
 
 #if !defined(WIRESTREAM_NO_PROGMEM)
-  static Status writeProgmem(uint16_t reg, const uint8_t *buf, uint16_t len,
+  static Status writeProgmem(uint64_t reg, const uint8_t *buf, uint16_t len,
                              Stop stop = Stop::Yes) {
     if (regOutOfRange(reg) || !buf || len == 0) return Status::InvalidArg;
 #if WIRESTREAM_BACKEND_ID == 4
@@ -2392,7 +2524,7 @@ public:
     Status st = applySpeed();
     if (st != Status::Ok) return st;
     st = detail::startWriteAddr<Addr>(loops);
-    if (st == Status::Ok) st = sendReg(reg);
+    if (st == Status::Ok) st = sendReg((uint16_t)reg);
     for (uint16_t i = 0; st == Status::Ok && i < len; ++i) {
       st = detail::sendByte(detail::readProgmemByte(buf + i), loops,
                             stop == Stop::Yes && i + 1 == len);
@@ -2402,17 +2534,17 @@ public:
   }
 #endif
 
-  static Status read(uint16_t reg, uint8_t *buf, uint16_t len) {
+  static Status read(uint64_t reg, uint8_t *buf, uint16_t len) {
     if (regOutOfRange(reg) || !buf || len == 0) return Status::InvalidArg;
 #if WIRESTREAM_BACKEND_ID == 4
     uint8_t prefix[2];
-    const uint8_t prefixLength = makeReg(reg, prefix);
+    const uint8_t prefixLength = makeReg((uint16_t)reg, prefix);
     return espRead(prefix, prefixLength, buf, len);
 #elif WIRESTREAM_BACKEND_ID == 5
     Status st = applySpeed();
     if (st != Status::Ok) return st;
     st = detail::startWriteAddr<Addr>(loops);
-    if (st == Status::Ok) st = sendReg(reg);
+    if (st == Status::Ok) st = sendReg((uint16_t)reg);
     if (st == Status::Ok) st = detail::repeatedReadAddr<Addr>(loops);
     if (st == Status::Ok) st = detail::raReadBytes(buf, len, loops);
     return detail::finish(st, loops, Stop::Yes, BusType::busNo,
@@ -2421,7 +2553,7 @@ public:
     Status st = applySpeed();
     if (st != Status::Ok) return st;
     st = detail::startWriteAddr<Addr>(loops);
-    if (st == Status::Ok) st = sendReg(reg);
+    if (st == Status::Ok) st = sendReg((uint16_t)reg);
     if (st == Status::Ok) st = detail::repeatedReadAddr<Addr>(loops);
     for (uint16_t i = 0; st == Status::Ok && i < len; ++i) {
       st = detail::recvByte(buf[i], i + 1 < len, loops, i + 1 == len);
@@ -2558,8 +2690,9 @@ inline Status probe(uint64_t addr7) {
 }
 
 template <typename BusType = Bus<> >
-inline Status writeReg(uint64_t addr7, uint8_t reg, uint8_t val) {
-  if (addr7 > 0x7F) return Status::InvalidArg;
+inline Status writeReg(uint64_t addr7, uint64_t reg, uint8_t val) {
+  if (addr7 > 0x7F || reg > 0xFF) return Status::InvalidArg;
+  const uint8_t regByte = (uint8_t)reg;
   Status st =
       detail::checkTransferSpeed(BusType::busNo, BusType::speed.actualHz);
   if (st != Status::Ok) return st;
@@ -2574,7 +2707,7 @@ inline Status writeReg(uint64_t addr7, uint8_t reg, uint8_t val) {
   i2c_operation_job_t operations[5] = {};
   detail::espSetOperation(operations[0], I2C_MASTER_CMD_START);
   detail::espSetWrite(operations[1], &addressByte, 1);
-  detail::espSetWrite(operations[2], &reg, 1);
+  detail::espSetWrite(operations[2], &regByte, 1);
   detail::espSetWrite(operations[3], &val, 1);
   detail::espSetOperation(operations[4], I2C_MASTER_CMD_STOP);
   return detail::espExecute(BusType::busNo, handle, operations, 5,
@@ -2586,7 +2719,7 @@ inline Status writeReg(uint64_t addr7, uint8_t reg, uint8_t val) {
                                 BusType::speed.actualHz);
   if (st != Status::Ok) return st;
   st = detail::startAddress((uint8_t)(addr7 << 1), BusType::loops);
-  if (st == Status::Ok) st = detail::sendByte(reg, BusType::loops);
+  if (st == Status::Ok) st = detail::sendByte(regByte, BusType::loops);
   if (st == Status::Ok) st = detail::sendByte(val, BusType::loops, true);
   return detail::finish(st, BusType::loops, Stop::Yes, BusType::busNo,
                         BusType::speed.actualHz);
@@ -2594,8 +2727,9 @@ inline Status writeReg(uint64_t addr7, uint8_t reg, uint8_t val) {
 }
 
 template <typename BusType = Bus<> >
-inline Status readReg(uint64_t addr7, uint8_t reg, uint8_t &out) {
-  if (addr7 > 0x7F) return Status::InvalidArg;
+inline Status readReg(uint64_t addr7, uint64_t reg, uint8_t &out) {
+  if (addr7 > 0x7F || reg > 0xFF) return Status::InvalidArg;
+  const uint8_t regByte = (uint8_t)reg;
   Status st =
       detail::checkTransferSpeed(BusType::busNo, BusType::speed.actualHz);
   if (st != Status::Ok) return st;
@@ -2611,7 +2745,7 @@ inline Status readReg(uint64_t addr7, uint8_t reg, uint8_t &out) {
   i2c_operation_job_t operations[7] = {};
   detail::espSetOperation(operations[0], I2C_MASTER_CMD_START);
   detail::espSetWrite(operations[1], &addressWrite, 1);
-  detail::espSetWrite(operations[2], &reg, 1);
+  detail::espSetWrite(operations[2], &regByte, 1);
   detail::espSetOperation(operations[3], I2C_MASTER_CMD_START);
   detail::espSetWrite(operations[4], &addressRead, 1);
   detail::espSetRead(operations[5], &out, 1, I2C_NACK_VAL);
@@ -2625,7 +2759,7 @@ inline Status readReg(uint64_t addr7, uint8_t reg, uint8_t &out) {
                                 BusType::speed.actualHz);
   if (st != Status::Ok) return st;
   st = detail::startAddress((uint8_t)(addr7 << 1), BusType::loops);
-  if (st == Status::Ok) st = detail::sendByte(reg, BusType::loops);
+  if (st == Status::Ok) st = detail::sendByte(regByte, BusType::loops);
   if (st == Status::Ok)
     st = detail::startRepeatedAddress((uint8_t)((addr7 << 1) | 1),
                                       BusType::loops);

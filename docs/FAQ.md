@@ -129,7 +129,7 @@ Bus traits の `sdaPin` / `sclPin` で指定してください。
 
 ## ESP32 core のバージョンはどれが使えますか？
 
-3.3.13 と 4.0.0 の両方で使える想定です。1.9.0 では、core 4.0.0 で
-`const uint8_t *` になった `i2c_operation_job_t` の `write.data` への代入が、
-`uint8_t *` のままの 3.3.13 で const 変換エラーになっていました
-（Issue #2）。1.9.1 で両方の型に通る形に修正しています。
+3.3.13 と 4.0.0 の両方で使える想定です。`i2c_operation_job_t` の
+`write.data` の型は core 4.0.0 で `const uint8_t *`、3.3.13 で
+`uint8_t *` と異なるため、1.9.0 は 3.3.13 で const 変換エラーに
+なっていました（Issue #2）。1.9.1 で両方の型に通る形に修正しています。

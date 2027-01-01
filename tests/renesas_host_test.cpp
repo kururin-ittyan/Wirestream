@@ -27,6 +27,12 @@ struct CustomPins {
 typedef Bus<100000, 2500, 1, CustomPins> CustomBus;
 typedef Device<Addr7<0x40>, DefaultTraits, CustomBus> CustomDevice;
 
+struct OutOfRangePins {
+  static constexpr int16_t sdaPin = 22; // == mock PINS_COUNT
+  static constexpr int16_t sclPin = 9;
+};
+typedef Bus<100000, 2500, 2, OutOfRangePins> OutOfRangeBus;
+
 static void clearEvents() { mockrenesas::state().eventCount = 0; }
 
 static uint8_t findEvent(mockrenesas::EventType type, uint8_t from = 0) {
@@ -194,6 +200,10 @@ int main() {
   clearEvents();
   CHECK(CustomBus::recover() == Status::Ok);
   CHECK(findEvent(mockrenesas::Recover) != 255);
+
+  // Pin range is a runtime check on Renesas (PINS_COUNT is not a
+  // constant expression on renesas_uno), so begin() must reject it.
+  CHECK(OutOfRangeBus::begin() == Status::InvalidArg);
 
   Bus<>::end();
   CHECK(findEvent(mockrenesas::Close) != 255);

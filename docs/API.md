@@ -82,7 +82,10 @@ struct EepromTraits : wirestream::DefaultTraits {
 レジスタへアクセスするのではなく、転送を始める前に `Status::InvalidArg`
 を返します（`writeReg` / `readReg` / `writeReg16` / `readReg16` / `write` /
 `writeGen` / `writeProgmem` / `read`、およびストリーム構文経由も同じです）。
-16bit レジスタアドレスのデバイスでは `regBytes = 2` を指定してください。`dataLittleEndian` は
+16bit レジスタアドレスのデバイスでは `regBytes = 2` を指定してください。
+レジスタ引数は `uint64_t` で受けるため、`0x10000` のような `uint16_t` より
+広い値も切り捨てられず、範囲外として `Status::InvalidArg` になります
+（`regBytes == 2` でも `0xFFFF` を超える値は同様です）。`dataLittleEndian` は
 `readReg16` / `writeReg16` のデータ順を指定します（既定はビッグエンディアン）。
 Traits の SCL 要求が `maxSclHz` を超える場合、またはバックエンドが
 要求速度を実現できない場合はコンパイルエラーです。
@@ -119,7 +122,11 @@ static void BusType::select();
 バス番号・ピン設定を型で指定します。`begin()` はバスを初期化し、バスが
 Low に張り付いていればリカバリも試みます。STOP なし転送でバスを保持中の
 `begin()` は `InvalidArg` を返し、再初期化しません。`pullup` は内部プルアップを
-有効にする指定です（外付けプルアップを推奨）。`recover()` は手動リカバリ後、
+有効にする指定です（外付けプルアップを推奨）。ESP32 では内部プルアップ設定が
+バス作成時に固定されるため、作成済みバスと異なる `pullup` で
+`begin()` / `recover()` を呼ぶと、バスを作り直して指定を反映します
+（デバイスハンドルは次回転送時に再作成されます）。転送によるバス自動作成は
+既存のプルアップ設定を変更しません。`recover()` は手動リカバリ後、
 バスを再初期化します。`end()` はバックエンドのバス資源を解放します。
 `TimeoutUs == 0` は待機なしです。ポーリング系は各状態を一度だけ確認し、
 準備できていなければ `Timeout` を返します。ESP32 は IDF の実行タイムアウトを
@@ -132,6 +139,13 @@ SDA/SCL ピンは ESP32 / RP2040・RP2350 / Renesas RA では `BusTraits` の
 `sdaPin` / `sclPin` に `-1` 以外を指定すると、黙って無視されるのではなく
 `static_assert` でコンパイルエラーになります（既定の `-1` のままに
 してください）。
+指定できるバックエンドでも、次は `static_assert` でコンパイルエラーに
+なります: `-1` 以外の負数（既定ピンへの黙ったフォールバック防止）、
+片側だけ指定したピンがもう片側の既定ピンと衝突する場合、および
+RP2040/RP2350 でそのバスの I2C ピンでない場合（I2C0 SDA は GPIO%4==0、
+SCL は GPIO%4==1、I2C1 SDA は GPIO%4==2、SCL は GPIO%4==3）。
+Renesas RA で IIC チャネルの SDA/SCL ペアにならないピンの組み合わせは、
+初期化時に `Status::InvalidArg` になります。
 
 `Bus` は次の公開コンパイル時定数も持ちます: `sclHz`, `timeoutUs`, `loops`,
 `speed`, `twbr`, `prescalerBits`, `busNo`, `sdaPin`, `sclPin`。
@@ -153,21 +167,21 @@ template <typename Addr, typename Traits = DefaultTraits,
           typename BusType = Bus<>>
 struct Device;
 
-static Status writeReg(uint16_t reg, uint8_t val, Stop stop = Stop::Yes);
-static Status readReg(uint16_t reg, uint8_t &out);
-static Status writeReg16(uint16_t reg, uint16_t val,
+static Status writeReg(uint64_t reg, uint8_t val, Stop stop = Stop::Yes);
+static Status readReg(uint64_t reg, uint8_t &out);
+static Status writeReg16(uint64_t reg, uint16_t val,
                          Stop stop = Stop::Yes);
-static Status readReg16(uint16_t reg, uint16_t &out);
-static Status write(uint16_t reg, const uint8_t *buf, uint16_t len,
+static Status readReg16(uint64_t reg, uint16_t &out);
+static Status write(uint64_t reg, const uint8_t *buf, uint16_t len,
                     Stop stop = Stop::Yes);
 template <typename Gen>
-static Status writeGen(uint16_t reg, uint16_t len, Gen gen,
+static Status writeGen(uint64_t reg, uint16_t len, Gen gen,
                        Stop stop = Stop::Yes);
 #if !defined(WIRESTREAM_NO_PROGMEM)
-static Status writeProgmem(uint16_t reg, const uint8_t *buf, uint16_t len,
+static Status writeProgmem(uint64_t reg, const uint8_t *buf, uint16_t len,
                            Stop stop = Stop::Yes);
 #endif
-static Status read(uint16_t reg, uint8_t *buf, uint16_t len);
+static Status read(uint64_t reg, uint8_t *buf, uint16_t len);
 static Status writeRaw(const uint8_t *buf, uint16_t len,
                        Stop stop = Stop::Yes);
 static Status readRaw(uint8_t *buf, uint16_t len);
@@ -188,8 +202,10 @@ if (st == wirestream::Status::Ok) {
 
 - `writeReg` / `readReg` は 1 バイト、`write` / `read` はレジスタ指定の
   バースト転送です。レジスタ指定読み込みは Repeated START を使います。
-  `regBytes == 1` で `reg > 0xFF` の場合は転送前に `Status::InvalidArg`
-  を返します（上記 Traits 節参照）。
+  `regBytes == 1` で `reg > 0xFF`、`regBytes == 2` で `reg > 0xFFFF` の
+  場合は転送前に `Status::InvalidArg` を返します（上記 Traits 節参照）。
+  10bit アドレスの第2バイトへの NACK は、Classic AVR / megaAVR でも
+  `DataNack` ではなく `AddrNack` として返ります。
 - `writeReg16` / `readReg16` は 16bit データを扱い、順序は
   `Traits::dataLittleEndian` に従います。これはレジスタアドレス長とは別設定です。
 - `writeGen` は `gen(i)` が返すバイトを順に送ります。
@@ -215,9 +231,9 @@ if (st == wirestream::Status::Ok) {
 template <typename BusType = Bus<>>
 Status probe(uint64_t addr7);
 template <typename BusType = Bus<>>
-Status writeReg(uint64_t addr7, uint8_t reg, uint8_t val);
+Status writeReg(uint64_t addr7, uint64_t reg, uint8_t val);
 template <typename BusType = Bus<>>
-Status readReg(uint64_t addr7, uint8_t reg, uint8_t &out);
+Status readReg(uint64_t addr7, uint64_t reg, uint8_t &out);
 template <typename BusType = Bus<>>
 Status writeRaw(uint64_t addr7, const uint8_t *buf, uint16_t len,
                 Stop stop = Stop::Yes, uint32_t sclHz = BusType::sclHz);
@@ -237,8 +253,9 @@ wirestream::Status st = wirestream::runtime::readReg<>(0x40, 0x00, value);
 呼び出し側が所有し、Wirestream 本体はバッファを保持しません。`sclHz` は
 転送ごとの速度で、省略時は `BusType::sclHz` です。書き込み長 0 はアドレスのみを
 送信し、読み込み長 0 は転送しません。10bit アドレスや実行時アドレスの
-レジスタ指定バースト API はありません。アドレスが 7bit の範囲外なら
-すべてのバックエンドで `InvalidArg` を返します。
+レジスタ指定バースト API はありません。アドレスが 7bit の範囲外、または
+`writeReg` / `readReg` のレジスタが `0xFF` を超える場合は、すべての
+バックエンドで `InvalidArg` を返します（広い値は切り捨てません）。
 
 ## ストリーム構文（オプトイン）
 
@@ -259,12 +276,12 @@ wirestream::Status readStatus =
     wirestream::Stream<Pca9685>() >> wirestream::reg(0x00) >> mode1;
 ```
 
-`reg(uint16_t)` がレジスタアドレスを表します。書き込みは最後の `<<` で
+`reg(uint64_t)` がレジスタアドレスを表します。書き込みは最後の `<<` で
 `Device::writeReg()` を呼び出すため、レジスタアドレスと値は1回の
 トランザクションで送信され、その演算結果として `Status` が返ります。
 読み出しは `Device::readReg()` を使い、Repeated START を含む転送結果の
 `Status` を返します。`Stream` はデータバッファを持たず、途中の一時オブジェクトが
-保持するのはレジスタアドレス（`uint16_t`）だけです。
+保持するのはレジスタアドレス（`uint64_t`）だけです。
 
 この構文は1回の式につき1バイトの単一レジスタ読み書きに限られ、連続する複数値の
 一括送信や16bit値の読み書きには対応しません。バースト転送には
@@ -307,6 +324,10 @@ STOP なし転送でバスを保持中の場合は `InvalidArg` を返し、送�
 
 API は `begin`、`setClock`、`beginTransmission`、`write`、`endTransmission(stop)`、
 `requestFrom(addr, qty, stop)`、`available`、`read`、`peek`、`flush` を提供します。
+`beginTransmission` / `requestFrom` のアドレスは `uint64_t` で受けるため、
+`0x10040` のような広い値が `0x40` へ切り捨てられて別デバイスへ届くことは
+なく、範囲外としてエラーになります。`requestFrom` の要求長も切り捨てず、
+バッファ長までに制限されます。
 `endTransmission()` の戻り値は Arduino Wire の慣習に合わせ、成功 `0`、
 アドレス NACK `2`、データ NACK `3`、その他 `4`、タイムアウト `5` です。
 `requestFrom()` は実際に受信したバイト数を返し、要求長はバッファ長までに制限
@@ -344,6 +365,7 @@ API は `begin`、`setClock`、`beginTransmission`、`write`、`endTransmission(
 指定速度がバックエンドで実現不能な場合やバス番号が範囲外の場合は
 コンパイルエラーです。バックエンドにないボードはヘッダーインクルード時に
 エラーになります。速度計算の詳細と動作確認状況は
+[Wirestream_Spec.md](Wirestream_Spec.md) を参照してください。
 
 Fast-mode Plus の 1 MHz は megaAVR、RP2040/RP2350、ESP32 で選択できます。
 上記の速度は要求上限であり、クロック分周によって実際の SCL は低くなる場合が

@@ -171,6 +171,29 @@ int main() {
     CHECK(megaavr_mock::state().sent[3] == 0xF3);
   }
 
+  // Issue #9: a NACK on the second 10-bit address byte is an address
+  // NACK, not a data NACK (the byte travels the data path on megaAVR).
+  {
+    const uint8_t script[] = {TWI_WIF_bm, TWI_WIF_bm | TWI_RXACK_bm};
+    resetMock(script, 2);
+    CHECK(Dev10::writeReg(0x10, 0x5A) == Status::AddrNack);
+    CHECK(megaavr_mock::state().sentLen == 2);
+    CHECK(megaavr_mock::state().stopCount == 1);
+  }
+  {
+    const uint8_t script[] = {TWI_WIF_bm, TWI_WIF_bm | TWI_RXACK_bm};
+    resetMock(script, 2);
+    uint8_t buf[1] = {0};
+    CHECK(Dev10::readRaw(buf, 1) == Status::AddrNack);
+  }
+  // A NACK after both address bytes is still a data NACK.
+  {
+    const uint8_t script[] = {TWI_WIF_bm, TWI_WIF_bm,
+                              TWI_WIF_bm | TWI_RXACK_bm};
+    resetMock(script, 3);
+    CHECK(Dev10::writeReg(0x10, 0x5A) == Status::DataNack);
+  }
+
   // Multi-byte reads ACK intermediate bytes and NACK the last byte.
   {
     const uint8_t script[] = {TWI_RIF_bm, TWI_RIF_bm};
